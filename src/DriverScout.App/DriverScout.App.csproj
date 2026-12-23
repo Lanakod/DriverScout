@@ -25,4 +25,18 @@
   <ItemGroup Condition="'$(Configuration)' == 'Debug'">
     <EmbeddedResource Include="../../tests/DriverScout.Tests/fixtures/devices.json" LogicalName="DriverScout.Fixture" />
   </ItemGroup>
+  <Target Name="EmbedRuntimeLicenses" BeforeTargets="AssignTargetPaths" DependsOnTargets="ResolveFrameworkReferences"
+          Condition="'$(SelfContained)' == 'true'">
+    <ItemGroup>
+      <EmbeddedResource Include="%(ResolvedRuntimePack.PackageDirectory)/LICENSE.TXT"
+                        LogicalName="DriverScout.RuntimeLicense.Core"
+                        Condition="'%(ResolvedRuntimePack.FrameworkName)' == 'Microsoft.NETCore.App'" />
+      <EmbeddedResource Include="%(ResolvedRuntimePack.PackageDirectory)/THIRD-PARTY-NOTICES.TXT"
+                        LogicalName="DriverScout.RuntimeLicense.Notices"
+                        Condition="'%(ResolvedRuntimePack.FrameworkName)' == 'Microsoft.NETCore.App'" />
+      <EmbeddedResource Include="%(ResolvedRuntimePack.PackageDirectory)/LICENSE"
+                        LogicalName="DriverScout.RuntimeLicense.Desktop"
+                        Condition="'%(ResolvedRuntimePack.FrameworkName)' == 'Microsoft.WindowsDesktop.App'" />
+    </ItemGroup>
+  </Target>
 </Project>

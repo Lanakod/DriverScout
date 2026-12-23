@@ -102,4 +102,4 @@ See the [contribution guide](CONTRIBUTING.md) and [Code of Conduct](CODE_OF_COND
 
 ## License
 
-Source Available under the [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE).
+Source Available under the [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE). Portable runtime licenses and notices are available under About. [Windows .NET license terms](https://github.com/dotnet/core/blob/main/license-information-windows.md).

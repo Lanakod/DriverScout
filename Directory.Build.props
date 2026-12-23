@@ -10,5 +10,6 @@
     <RepositoryUrl>https://github.com/Lanakod/DriverScout</RepositoryUrl>
     <PackageLicenseFile>LICENSE</PackageLicenseFile>
     <IsPackable>false</IsPackable>
+    <NuGetLockFilePath Condition="'$(RuntimeIdentifier)' != ''">$(MSBuildProjectDirectory)/obj/packages.$(RuntimeIdentifier).lock.json</NuGetLockFilePath>
   </PropertyGroup>
 </Project>

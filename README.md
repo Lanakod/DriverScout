@@ -102,4 +102,4 @@ EXE и SHA256 появятся в `artifacts/win-x64/`.
 
 ## Лицензия
 
-Source Available. [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE).
+Source Available. [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE). Лицензии и уведомления компонентов Portable доступны через «О программе». [Условия .NET для Windows](https://github.com/dotnet/core/blob/main/license-information-windows.md).

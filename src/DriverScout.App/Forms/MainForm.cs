@@ -350,10 +350,57 @@ internal sealed class MainForm : Form
             Ui.Button(T("Релизы", "Releases"), () => Ui.Open(dialog, repository + "/releases", _labels)),
             Ui.Button("Issues", () => Ui.Open(dialog, repository + "/issues", _labels)),
             Ui.Button(T("Лицензия", "License"), () => Ui.Open(dialog, repository + "/blob/master/LICENSE", _labels))]);
+        if (typeof(Program).Assembly.GetManifestResourceInfo("DriverScout.RuntimeLicense.Core") is not null)
+            links.Controls.Add(Ui.Button(T("Лицензии .NET", ".NET licenses"), () => RuntimeLicenses(dialog)));
         body.Add(links);
         dialog.Controls.Add(body);
         LegacyTheme.Apply(dialog);
         dialog.ShowDialog(this);
+    }
+
+    private void RuntimeLicenses(IWin32Window owner)
+    {
+        var notices = new StringBuilder();
+        var assembly = typeof(Program).Assembly;
+        foreach (var (resource, heading) in new[]
+        {
+            ("Core", ".NET Runtime"), ("Desktop", ".NET Desktop Runtime"), ("Notices", "Third-party notices")
+        })
+        {
+            using var input = assembly.GetManifestResourceStream("DriverScout.RuntimeLicense." + resource);
+            if (input is null)
+                continue;
+            using var reader = new StreamReader(input);
+            notices.AppendLine(heading).AppendLine(reader.ReadToEnd()).AppendLine();
+        }
+
+        using var dialog = new Form
+        {
+            Text = T("Лицензии .NET", ".NET licenses"),
+            StartPosition = FormStartPosition.CenterParent,
+            Size = new(755, 535),
+            MinimumSize = new(440, 300),
+            ShowInTaskbar = false,
+            AutoScaleMode = AutoScaleMode.Dpi
+        };
+        var body = Ui.Stack(10);
+        body.Add(new TextBox
+        {
+            Dock = DockStyle.Fill,
+            Multiline = true,
+            ReadOnly = true,
+            ScrollBars = ScrollBars.Both,
+            WordWrap = false,
+            Text = notices.ToString(),
+            AccessibleName = dialog.Text
+        }, SizeType.Percent, 100);
+        var links = Ui.Row();
+        links.Controls.Add(Ui.Button(T("Условия .NET для Windows", ".NET license terms for Windows"), () =>
+            Ui.Open(dialog, "https://github.com/dotnet/core/blob/main/license-information-windows.md", _labels)));
+        body.Add(links);
+        dialog.Controls.Add(body);
+        LegacyTheme.Apply(dialog);
+        dialog.ShowDialog(owner);
     }
 
     private void Export()
