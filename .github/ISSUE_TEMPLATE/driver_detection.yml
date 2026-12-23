@@ -1,0 +1,74 @@
+name: Device detection issue
+description: Report devices missing or misclassified in a scan
+title: "[Detection] "
+labels: [bug, device-detection]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Remove unique device serial numbers, Device Instance IDs, computer and user names,
+        and confidential details before sharing any text, report, or screenshot.
+        Удалите серийные номера, имена компьютеров и пользователей и конфиденциальные данные.
+  - type: input
+    id: version
+    attributes:
+      label: DriverScout version
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version and build
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device type
+    validations:
+      required: true
+  - type: textarea
+    id: hardware
+    attributes:
+      label: Hardware IDs
+      description: Paste only shareable hardware identifiers.
+    validations:
+      required: false
+  - type: textarea
+    id: compatible
+    attributes:
+      label: Compatible IDs
+    validations:
+      required: false
+  - type: input
+    id: code
+    attributes:
+      label: Device Manager problem code
+    validations:
+      required: false
+  - type: dropdown
+    id: device-manager
+    attributes:
+      label: Visible in Device Manager
+      options:
+        - 'Yes'
+        - 'No'
+        - Unknown
+    validations:
+      required: true
+  - type: dropdown
+    id: driverscout
+    attributes:
+      label: Visible in DriverScout
+      options:
+        - 'Yes'
+        - 'No'
+        - Unknown
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem description
+    validations:
+      required: true

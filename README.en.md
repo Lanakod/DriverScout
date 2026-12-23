@@ -1,0 +1,105 @@
+![DriverScout](assets/banner.svg)
+
+# DriverScout
+
+A portable Windows utility for finding drivers by hardware ID.
+
+[Русский](README.md) | [English](README.en.md)
+
+[![CI](https://github.com/Lanakod/DriverScout/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/Lanakod/DriverScout/actions/workflows/ci.yml)
+[![Latest release](https://img.shields.io/github/v/release/Lanakod/DriverScout)](https://github.com/Lanakod/DriverScout/releases)
+[![Total downloads](https://img.shields.io/github/downloads/Lanakod/DriverScout/total)](https://github.com/Lanakod/DriverScout/releases)
+[![.NET 10 LTS](https://img.shields.io/badge/.NET-10%20LTS-512BD4?logo=dotnet)](https://dotnet.microsoft.com/download/dotnet/10.0)
+[![C# 14](https://img.shields.io/badge/C%23-14-68217A)](https://learn.microsoft.com/dotnet/csharp/whats-new/csharp-14)
+[![Windows](https://img.shields.io/badge/Platform-Windows-0078D4)](#system-requirements)
+[![x64](https://img.shields.io/badge/Architecture-x64-blue)](#system-requirements)
+[![Portable](https://img.shields.io/badge/Portable-Yes-success)](https://github.com/Lanakod/DriverScout/releases)
+[![MIT + NO CLAUDE](https://img.shields.io/badge/License-MIT%20%2B%20NO%20CLAUDE-red)](LICENSE)
+[![No telemetry](https://img.shields.io/badge/Telemetry-None-success)](SECURITY.md)
+
+**[Download the latest release](https://github.com/Lanakod/DriverScout/releases/latest)**
+
+## About
+
+DriverScout helps IT support staff find suitable drivers for problem devices. It reads Windows Device Manager status and opens search links in your default browser.
+
+## Interface
+
+![DriverScout displaying synthetic PCI and USB devices in Russian](assets/screenshot.png)
+
+## Features
+
+- Automatic scans of present devices, a dedicated Code 28 category and problem filters.
+- Hardware IDs, compatible IDs, device status, problem codes and installed driver details.
+- Search a full or shortened PCI/USB ID, a selected compatible ID or the device name when hardware IDs are unavailable.
+- Multi-ID manual lookup, clipboard and export. Russian and English interface, system, light and dark themes.
+
+## Use cases
+
+- Identify a missing network driver after reinstalling Windows and move the HTML report to a computer with internet access.
+- Review Device Manager problems and use the dedicated filter for disabled devices.
+- Paste hardware IDs from a remote computer into manual lookup.
+
+## System requirements
+
+Windows 10 and 11 x64 are the target platforms. Launch and scanning were verified on Windows 11 x64 build 26300. Lite requires the [.NET 10 Desktop Runtime x64](https://dotnet.microsoft.com/download/dotnet/10.0). Portable bundles the runtime. DriverScout runs with standard user permissions and uses WinForms system rendering.
+
+## Download
+
+The [latest release](https://github.com/Lanakod/DriverScout/releases/latest) will contain:
+
+- **DriverScout-x64.exe** — self-contained Portable build.
+- **DriverScout-x64-Lite.exe** — compact build using the installed .NET Desktop Runtime.
+- **SHA256SUMS.txt** — checksums. Compare them with `Get-FileHash -Algorithm SHA256 .\DriverScout-x64*.exe`.
+
+## Quick start
+
+1. Run the EXE and wait for the scan.
+2. Select a device, an identifier and a search provider.
+3. After installing a driver from the official source you selected, press F5 to rescan.
+
+Ctrl+F focuses the device search, Ctrl+C copies the selected ID, and Ctrl+S opens export. Use `--manual` to open manual lookup without an initial scan. Optional preferences are stored in `driverscout.json` beside the application.
+
+## Search providers
+
+Google, Yandex, DuckDuckGo, Bing, Driver.ru (third-party catalog) and Microsoft Update Catalog (official source). Add providers in Settings using an HTTPS template containing `{id}`. Check driver compatibility and signatures. Prefer the device manufacturer or Microsoft Update Catalog.
+
+## Offline use
+
+Scanning, filtering, configuration, link generation and export work offline. Opening search pages requires an internet connection.
+
+## Export
+
+TXT, CSV, JSON and standalone HTML include system information and problem devices, including disabled devices. HTML includes clickable links and opens without external resources. Device Instance IDs are included only when selected explicitly.
+
+## Security and privacy
+
+Scanning reads local data. Users choose when to open links and install drivers. DriverScout has no telemetry or background network requests. See the [security policy](SECURITY.md).
+
+## Build
+
+Install the .NET 10 SDK on Windows and run in PowerShell:
+
+    ./scripts/build.ps1
+    ./scripts/test.ps1
+    ./scripts/publish.ps1
+
+EXEs and SHA256 checksums appear in `artifacts/win-x64/`.
+
+## Structure
+
+- [DriverScout.App](src/DriverScout.App) — WinForms and Windows PnP scanning.
+- [DriverScout.Core](src/DriverScout.Core) — identifiers, links, settings and reports.
+- [Tests](tests/DriverScout.Tests), [scripts](scripts) and [GitHub Actions](.github/workflows).
+
+## Report a problem
+
+Use the [GitHub issue forms](https://github.com/Lanakod/DriverScout/issues/new/choose). Remove unique identifiers, serial numbers and personal information before posting.
+
+## Contributing
+
+See the [contribution guide](CONTRIBUTING.md) and [Code of Conduct](CODE_OF_CONDUCT.md).
+
+## License
+
+Source Available under the [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE).

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="DriverScout">
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="#19273b"/>
+  <path d="M22 11v5m8-5v5m8-5v5M22 43v6m8-6v6M11 22h5m-5 8h5m-5 8h5m27-16h6" fill="none" stroke="#77aaff" stroke-width="2.7" stroke-linecap="round"/>
+  <rect x="16" y="16" width="27" height="27" rx="5" fill="#253b59" stroke="#77aaff" stroke-width="2.7"/>
+  <circle cx="40" cy="39" r="10" fill="#19273b" stroke="#56e0ce" stroke-width="4"/>
+  <path d="m47.5 46.5 7 7" stroke="#56e0ce" stroke-width="4" stroke-linecap="round"/>
+</svg>

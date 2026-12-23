@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 116" role="img" aria-label="DriverScout">
+  <rect x="1" y="1" width="638" height="114" rx="17" fill="#19273b" stroke="#405674"/>
+  <g transform="translate(29 26)">
+    <path d="M22 11v5m8-5v5m8-5v5M22 43v6m8-6v6M11 22h5m-5 8h5m-5 8h5m27-16h6" fill="none" stroke="#77aaff" stroke-width="2.7" stroke-linecap="round"/>
+    <rect x="16" y="16" width="27" height="27" rx="5" fill="#253b59" stroke="#77aaff" stroke-width="2.7"/>
+    <circle cx="40" cy="39" r="10" fill="#19273b" stroke="#56e0ce" stroke-width="4"/>
+    <path d="m47.5 46.5 7 7" stroke="#56e0ce" stroke-width="4" stroke-linecap="round"/>
+  </g>
+  <text x="109" y="71" font-family="Segoe UI, sans-serif" font-size="40" font-weight="650" fill="#f3f7ff">DriverScout</text>
+</svg>
