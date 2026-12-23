@@ -25,13 +25,16 @@ DriverScout helps IT support staff find suitable drivers for problem devices. It
 
 ## Interface
 
-![DriverScout displaying synthetic PCI and USB devices in Russian](assets/screenshot.png)
+![DriverScout in the light theme with synthetic devices](assets/screenshot-light.png)
+
+![DriverScout in the dark theme with synthetic devices](assets/screenshot-dark.png)
 
 ## Features
 
 - Automatic scans of present devices, a dedicated Code 28 category and problem filters.
 - Hardware IDs, compatible IDs, device status, problem codes and installed driver details.
 - Search a full or shortened PCI/USB ID, a selected compatible ID or the device name when hardware IDs are unavailable.
+- Statistics cards switch filters. The device pane provides hardware IDs, quick query variants and expandable technical details.
 - Multi-ID manual lookup, clipboard and export. Russian and English interface, system, light and dark themes.
 
 ## Use cases
@@ -46,7 +49,7 @@ Windows 10 and 11 x64 are the target platforms. Launch and scanning were verifie
 
 ## Download
 
-The [latest release](https://github.com/Lanakod/DriverScout/releases/latest) will contain:
+Files in the [latest published release](https://github.com/Lanakod/DriverScout/releases/latest):
 
 - **DriverScout-x64.exe** — self-contained Portable build.
 - **DriverScout-x64-Lite.exe** — compact build using the installed .NET Desktop Runtime.

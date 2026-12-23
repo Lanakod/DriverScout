@@ -4,6 +4,18 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ## [Unreleased]
 
+## [0.1.1]
+
+### Changed
+
+- Redesigned the main window with interactive statistics, a color-coded device list and a scrollable structured device pane.
+- Added direct hardware ID selection, compact query variants, per-provider link copying and clipboard confirmation.
+- Unified light, dark and high-contrast styling across the main window and dialogs.
+
+### Fixed
+
+- Preserved the device, filter and search query on rescans. Text fields retain their standard copy shortcut when text is selected.
+
 ## [0.1.0]
 
 ### Added
@@ -19,4 +31,5 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 - Search links require explicit user action and use HTTPS. Exports escape HTML and guard CSV text against spreadsheet formulas.
 
 [Unreleased]: https://github.com/Lanakod/DriverScout/compare/v0.1.0...master
+[0.1.1]: https://github.com/Lanakod/DriverScout/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/Lanakod/DriverScout/releases/tag/v0.1.0
