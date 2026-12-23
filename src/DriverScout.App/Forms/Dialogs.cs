@@ -1,0 +1,255 @@
+using DriverScout.Core;
+
+namespace DriverScout.App;
+
+internal sealed class ManualForm : Form
+{
+    private readonly TextBox _input;
+    private readonly SearchPanel _search;
+    private readonly Button _copyLinks;
+    private string[] _ids = [];
+
+    public ManualForm(Labels labels, ComputerInfo computer, Settings settings)
+    {
+        Text = labels.T("Ручной поиск", "Manual search");
+        StartPosition = FormStartPosition.CenterParent;
+        Size = new(755, 535);
+        MinimumSize = new(525, 420);
+        AutoScaleMode = AutoScaleMode.Dpi;
+        var prompt = labels.T("Вставьте Hardware IDs, по одному на строку.", "Paste one hardware ID per line.");
+        _input = new TextBox
+        {
+            Dock = DockStyle.Fill,
+            Multiline = true,
+            AcceptsReturn = true,
+            ScrollBars = ScrollBars.Both,
+            WordWrap = false,
+            AccessibleName = prompt,
+            MaxLength = 100_000
+        };
+        _search = new SearchPanel(labels, computer) { Dock = DockStyle.Top };
+        _search.SetProviders(settings);
+        _copyLinks = Ui.Button(labels.T("Все ссылки", "Copy all links"), () => _search.CopyLinks(_ids));
+        _copyLinks.Enabled = false;
+        var close = Ui.Button(labels.T("Закрыть", "Close"), Close);
+        close.DialogResult = DialogResult.Cancel;
+        CancelButton = close;
+        var actions = Ui.Row();
+        actions.Controls.AddRange([_copyLinks, close]);
+        var scroll = new Panel { Dock = DockStyle.Fill, AutoScroll = true };
+        scroll.Controls.Add(_search);
+        var body = Ui.Stack(12);
+        body.Add(Ui.Label(prompt));
+        body.Add(_input, SizeType.Percent, 38);
+        body.Add(scroll, SizeType.Percent, 62);
+        body.Add(actions);
+        Controls.Add(body);
+        LegacyTheme.Apply(this);
+        _input.TextChanged += (_, _) =>
+        {
+            _ids = _input.Lines.Select(id => id.Trim()).Where(id => id.Length > 0)
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            _search.SetIds(_ids, [], null, settings.PreferredId);
+            _copyLinks.Enabled = _ids.Length > 0 && settings.Providers().Any(p => p.Enabled);
+        };
+        ActiveControl = _input;
+    }
+}
+
+internal sealed class ExportOptions : Form
+{
+    private readonly CheckBox _instance;
+    public bool IncludeInstance => _instance.Checked;
+
+    public ExportOptions(Labels labels)
+    {
+        Text = labels.T("Экспорт проблемных устройств", "Export problem devices");
+        AutoScaleMode = AutoScaleMode.Dpi;
+        StartPosition = FormStartPosition.CenterParent;
+        FormBorderStyle = FormBorderStyle.FixedDialog;
+        MaximizeBox = false;
+        MinimizeBox = false;
+        ShowInTaskbar = false;
+        AutoSize = true;
+        AutoSizeMode = AutoSizeMode.GrowAndShrink;
+        _instance = new CheckBox
+        {
+            AutoSize = true,
+            Text = labels.T("Включить Device Instance ID (может содержать серийный номер)",
+                "Include Device Instance ID (may contain a serial number)")
+        };
+        var ok = Ui.Button(labels.T("Продолжить", "Continue"), () => DialogResult = DialogResult.OK);
+        var cancel = Ui.Button(labels.T("Отмена", "Cancel"), () => DialogResult = DialogResult.Cancel);
+        AcceptButton = ok;
+        CancelButton = cancel;
+        var buttons = Ui.Row();
+        buttons.Controls.AddRange([ok, cancel]);
+        var body = Ui.Stack(12);
+        body.AutoSize = true;
+        body.Add(_instance);
+        body.Add(buttons);
+        Controls.Add(body);
+        LegacyTheme.Apply(this);
+    }
+}
+
+internal sealed class SettingsForm : Form
+{
+    private readonly Settings _settings;
+    private readonly Labels _labels;
+    private readonly ComboBox _language;
+    private readonly ComboBox _theme;
+    private readonly ComboBox _filter;
+    private readonly ComboBox _id;
+    private readonly ComboBox _default;
+    private readonly DataGridView _providers = new()
+    {
+        Dock = DockStyle.Fill,
+        AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill,
+        AllowUserToAddRows = false,
+        AllowUserToDeleteRows = false,
+        RowHeadersVisible = false,
+        MultiSelect = false,
+        SelectionMode = DataGridViewSelectionMode.CellSelect
+    };
+
+    public SettingsForm(Labels labels, Settings settings)
+    {
+        _settings = settings;
+        _labels = labels;
+        Text = T("Настройки", "Settings");
+        StartPosition = FormStartPosition.CenterParent;
+        Size = new(825, 620);
+        MinimumSize = new(595, 555);
+        AutoScaleMode = AutoScaleMode.Dpi;
+
+        _language = Ui.Combo(T("Язык", "Language"));
+        Ui.Choices(_language, new[] { "ru", "en" }, v => v == "ru" ? "Русский" : "English", settings.Language);
+        _theme = Ui.Combo(T("Тема", "Theme"));
+        Ui.Choices(_theme, Enum.GetValues<Theme>(), theme => theme switch
+        {
+            Theme.Light => T("Светлая", "Light"),
+            Theme.Dark => T("Тёмная", "Dark"),
+            _ => T("Системная", "System")
+        }, settings.Theme);
+        _filter = Ui.Combo(T("Фильтр по умолчанию", "Default device filter"));
+        Ui.Choices(_filter, Enum.GetValues<DeviceFilter>(), labels.Filter, settings.Filter);
+        _id = Ui.Combo(T("Предпочтительный ID", "Preferred ID"));
+        Ui.Choices(_id, Enum.GetValues<IdKind>(), labels.Kind, settings.PreferredId);
+        _default = Ui.Combo(T("Сервис по умолчанию", "Default provider"));
+        var providers = settings.Providers();
+        Ui.Choices<SearchProvider>(_default, providers, labels.Provider,
+            providers.FirstOrDefault(p => p.Key == settings.DefaultProvider));
+        _providers.AccessibleName = T("Поисковые сервисы", "Search providers");
+        _providers.Columns.Add(new DataGridViewCheckBoxColumn { HeaderText = T("Вкл.", "On"), FillWeight = 22 });
+        _providers.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = T("Сервис", "Provider"), FillWeight = 92 });
+        _providers.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = T("HTTPS-шаблон", "HTTPS template"), FillWeight = 158 });
+        _providers.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = T("Порядок", "Order"), FillWeight = 38 });
+        foreach (var provider in providers)
+        {
+            var builtIn = SearchProvider.BuiltIn.Any(p => p.Key.Equals(provider.Key, StringComparison.OrdinalIgnoreCase));
+            var index = _providers.Rows.Add(provider.Enabled, provider.Name, provider.Template, provider.Order);
+            var row = _providers.Rows[index];
+            row.Tag = provider.Key;
+            row.Cells[1].ReadOnly = builtIn;
+            row.Cells[2].ReadOnly = builtIn;
+        }
+
+        var edit = Ui.Row(wrap: true);
+        edit.Controls.AddRange([Ui.Button(T("Добавить сервис", "Add provider"), () =>
+        {
+            var index = _providers.Rows.Add(true, "", "", 100);
+            _providers.Rows[index].Tag = Guid.NewGuid().ToString("N");
+            _providers.CurrentCell = _providers.Rows[index].Cells[1];
+            _providers.BeginEdit(true);
+        }), Ui.Button(T("Удалить свой сервис", "Remove custom provider"), () =>
+        {
+            if (_providers.CurrentRow is { } row && !row.Cells[1].ReadOnly)
+                _providers.Rows.Remove(row);
+        })]);
+
+        var fields = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2 };
+        fields.ColumnStyles.Add(new(SizeType.AutoSize));
+        fields.ColumnStyles.Add(new(SizeType.Percent, 100));
+        foreach (var field in new[] { _language, _theme, _filter, _id, _default })
+        {
+            var index = fields.RowCount++;
+            fields.RowStyles.Add(new(SizeType.AutoSize));
+            fields.Controls.Add(Ui.Label(field.AccessibleName!), 0, index);
+            fields.Controls.Add(field, 1, index);
+        }
+
+        var save = Ui.Button(T("Сохранить", "Save"), Save);
+        var cancel = Ui.Button(T("Отмена", "Cancel"), () => DialogResult = DialogResult.Cancel);
+        AcceptButton = save;
+        CancelButton = cancel;
+        var buttons = Ui.Row();
+        buttons.Controls.AddRange([save, cancel]);
+        var body = Ui.Stack(12);
+        body.Add(fields);
+        body.Add(Ui.Label(T("Язык и тема применяются при следующем запуске.", "Language and theme apply on next launch.")));
+        body.Add(Ui.Label(T("Пользовательские HTTPS-шаблоны должны содержать {id}.", "Custom HTTPS templates require {id}.")));
+        body.Add(_providers, SizeType.Percent, 100);
+        body.Add(edit);
+        body.Add(buttons);
+        Controls.Add(body);
+        LegacyTheme.Apply(this);
+    }
+
+    private string T(string ru, string en) => _labels.T(ru, en);
+
+    private void Save()
+    {
+        if (!_providers.EndEdit())
+            return;
+
+        var disabled = new List<string>();
+        var custom = new List<SearchProvider>();
+        var order = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (DataGridViewRow row in _providers.Rows)
+        {
+            var key = (string)row.Tag!;
+            var name = Convert.ToString(row.Cells[1].Value)?.Trim() ?? "";
+            var template = Convert.ToString(row.Cells[2].Value)?.Trim() ?? "";
+            if (!int.TryParse(Convert.ToString(row.Cells[3].Value), out var rank))
+            {
+                InvalidRow(row, 3, T("Порядок должен быть целым числом.", "Order must be an integer."));
+                return;
+            }
+
+            order[key] = rank;
+            if (row.Cells[0].Value is not true)
+                disabled.Add(key);
+            if (row.Cells[1].ReadOnly)
+                continue;
+
+            var provider = new SearchProvider(key, name, template, ProviderCategory.ThirdParty, Order: rank);
+            if (name.Length == 0 || provider.Build(@"PCI\VEN_1234&DEV_5678") is null)
+            {
+                InvalidRow(row, name.Length == 0 ? 1 : 2,
+                    T("Укажите название и допустимый HTTPS-шаблон с {id}.", "Enter a name and a valid HTTPS template with {id}."));
+                return;
+            }
+
+            custom.Add(provider);
+        }
+
+        _settings.Language = Ui.Value(_language, "ru");
+        _settings.Theme = Ui.Value(_theme, Theme.System);
+        _settings.Filter = Ui.Value(_filter, DeviceFilter.Actionable);
+        _settings.PreferredId = Ui.Value(_id, IdKind.Full);
+        var preferred = Ui.Value<SearchProvider?>(_default, null)?.Key;
+        _settings.DisabledProviders = disabled.ToArray();
+        _settings.ProviderOrder = order;
+        _settings.CustomProviders = custom.ToArray();
+        var enabled = _settings.Providers().Where(p => p.Enabled).ToArray();
+        _settings.DefaultProvider = enabled.FirstOrDefault(p => p.Key == preferred)?.Key ?? enabled.FirstOrDefault()?.Key ?? "";
+        DialogResult = DialogResult.OK;
+    }
+
+    private void InvalidRow(DataGridViewRow row, int column, string error)
+    {
+        _providers.CurrentCell = row.Cells[column];
+        Ui.Error(this, error);
+    }
+}

@@ -1,0 +1,42 @@
+[
+  {
+    "friendlyName": "PCI test adapter",
+    "description": "PCI test adapter",
+    "manufacturer": "Fixture",
+    "class": "Net",
+    "instanceId": "TEST\\PCI\\PRIVATE-EXAMPLE-001",
+    "hardwareIds": ["PCI\\VEN_1234&DEV_5678&SUBSYS_00011234&REV_01", "PCI\\VEN_1234&DEV_5678"],
+    "compatibleIds": ["PCI\\CC_0200"],
+    "status": { "result": 0, "flags": 1024, "code": 28 }
+  },
+  {
+    "friendlyName": "USB test controller",
+    "description": "USB test controller",
+    "manufacturer": "Fixture",
+    "class": "USB",
+    "instanceId": "TEST\\USB\\PRIVATE-EXAMPLE-002",
+    "hardwareIds": ["USB\\VID_1234&PID_5678&REV_0100&MI_02"],
+    "compatibleIds": ["USB\\Class_03"],
+    "status": { "result": 0, "flags": 1024, "code": 43 }
+  },
+  {
+    "friendlyName": "",
+    "description": "Disabled ACPI test device",
+    "manufacturer": "",
+    "class": "System",
+    "instanceId": "TEST\\ACPI\\PRIVATE-EXAMPLE-003",
+    "hardwareIds": ["ACPI\\TEST0001"],
+    "compatibleIds": [],
+    "status": { "result": 0, "flags": 1024, "code": 22 }
+  },
+  {
+    "friendlyName": "",
+    "description": "",
+    "manufacturer": "",
+    "class": "",
+    "instanceId": "",
+    "hardwareIds": [],
+    "compatibleIds": [],
+    "status": { "result": 13, "flags": 1024, "code": 28 }
+  }
+]
