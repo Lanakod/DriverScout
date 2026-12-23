@@ -1,0 +1,184 @@
+using DriverScout.Core;
+
+namespace DriverScout.App;
+
+internal sealed class DeviceGrid : DataGridView
+{
+    private readonly Labels _labels;
+    private readonly Dictionary<Glyph, Bitmap> _icons = [];
+
+    internal DeviceGrid(Labels labels)
+    {
+        _labels = labels;
+        AccessibleName = T("Устройства", "Devices");
+        Dock = DockStyle.Fill;
+        BorderStyle = BorderStyle.FixedSingle;
+        RowHeadersVisible = false;
+        ReadOnly = true;
+        AllowUserToAddRows = false;
+        AllowUserToDeleteRows = false;
+        AllowUserToResizeRows = false;
+        AllowUserToResizeColumns = false;
+        ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
+        SelectionMode = DataGridViewSelectionMode.FullRowSelect;
+        MultiSelect = false;
+        AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
+        CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal;
+        ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.None;
+        ScrollBars = ScrollBars.Both;
+        VirtualMode = false;
+        DoubleBuffered = true;
+        ClipboardCopyMode = DataGridViewClipboardCopyMode.Disable;
+        AutoGenerateColumns = false;
+        DefaultCellStyle.Padding = new(4, 0, 4, 0);
+        Columns.Add(new DataGridViewImageColumn
+        {
+            AutoSizeMode = DataGridViewAutoSizeColumnMode.None,
+            Width = 36,
+            MinimumWidth = 28,
+            ImageLayout = DataGridViewImageCellLayout.Normal
+        });
+        Columns.Add(new DataGridViewTextBoxColumn { HeaderText = T("Устройство", "Device"), FillWeight = 58, MinimumWidth = 62 });
+        Columns.Add(new DataGridViewTextBoxColumn
+        {
+            HeaderText = T("Код", "Code"),
+            AutoSizeMode = DataGridViewAutoSizeColumnMode.None,
+            Width = 49,
+            MinimumWidth = 42
+        });
+        Columns.Add(new DataGridViewTextBoxColumn { HeaderText = T("Состояние", "Status"), FillWeight = 42, MinimumWidth = 108 });
+        foreach (DataGridViewColumn column in Columns)
+            column.SortMode = DataGridViewColumnSortMode.NotSortable;
+        CellFormatting += (_, e) =>
+        {
+            if (e.RowIndex >= 0 && e.ColumnIndex == 3 && Rows[e.RowIndex].Tag is Device device)
+            {
+                var color = UiTheme.Status(device.Status.State);
+                e.CellStyle!.ForeColor = color;
+                if (!SystemInformation.HighContrast)
+                    e.CellStyle.SelectionForeColor = color;
+            }
+        };
+        CellMouseDown += (_, e) =>
+        {
+            if (e.Button == MouseButtons.Right && e.RowIndex >= 0)
+                CurrentCell = Rows[e.RowIndex].Cells[1];
+        };
+        DpiChangedAfterParent += (_, _) => ResizeMetrics();
+    }
+
+    private string T(string ru, string en) => _labels.T(ru, en);
+    internal Device? SelectedDevice => CurrentRow?.Tag as Device;
+    internal string DeviceName(Device device) => string.IsNullOrWhiteSpace(device.Name)
+        ? T("Неизвестное устройство", "Unknown device") : device.Name;
+
+    internal void ResizeMetrics()
+    {
+        Columns[0].Width = Ui.Dip(this, 36);
+        Columns[1].MinimumWidth = Ui.Dip(this, 62);
+        Columns[2].Width = Ui.Dip(this, 49);
+        Columns[3].MinimumWidth = Ui.Dip(this, 108);
+        RowTemplate.Height = Ui.Dip(this, 36);
+        ColumnHeadersHeight = Ui.Dip(this, 34);
+        foreach (DataGridViewRow row in Rows)
+            row.Height = RowTemplate.Height;
+        ClearIcons();
+        foreach (DataGridViewRow row in Rows)
+        {
+            if (row.Tag is Device device)
+                row.Cells[0].Value = IconFor(device);
+        }
+    }
+
+    private Bitmap IconFor(Device device)
+    {
+        var glyph = Glyphs.Device(device.Class);
+        if (!_icons.TryGetValue(glyph, out var icon))
+        {
+            icon = Glyphs.Image(glyph, UiTheme.Colors.Muted, Ui.Dip(this, 16));
+            _icons.Add(glyph, icon);
+        }
+        return icon;
+    }
+
+    internal void SetDevices(IEnumerable<Device> devices, string? selectedInstance)
+    {
+        SuspendLayout();
+        try
+        {
+            Rows.Clear();
+            int? select = null;
+            foreach (var device in devices)
+            {
+                var index = Rows.Add(IconFor(device), DeviceName(device), device.Status.ProblemCode?.ToString() ?? "—",
+                    "● " + _labels.State(device.Status.State));
+                var row = Rows[index];
+                row.Tag = device;
+                row.Cells[0].ToolTipText = device.Class;
+                row.Cells[1].ToolTipText = DeviceName(device);
+                row.Cells[3].ToolTipText = _labels.Problem(device.Status);
+                if (device.InstanceId.Length > 0 && device.InstanceId.Equals(selectedInstance, StringComparison.OrdinalIgnoreCase))
+                    select = index;
+            }
+            if (Rows.Count > 0)
+                CurrentCell = Rows[select ?? 0].Cells[1];
+        }
+        finally
+        {
+            ResumeLayout(true);
+        }
+    }
+
+    private void ClearIcons()
+    {
+        foreach (var icon in _icons.Values)
+            icon.Dispose();
+        _icons.Clear();
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        base.Dispose(disposing);
+        if (disposing)
+            ClearIcons();
+    }
+}
+
+internal sealed class StatCard : Button
+{
+    private static readonly Lazy<Font> CountFont = new(() => new("Segoe UI", 15, FontStyle.Bold));
+    private readonly string _caption;
+    private int _count;
+
+    internal StatCard(string caption, Action select)
+    {
+        _caption = caption;
+        Dock = DockStyle.Fill;
+        Height = 62;
+        Margin = new(0, 0, 8, 8);
+        AccessibleName = caption;
+        UiTheme.Style(this, Ui.ButtonStyle.Standard);
+        Click += (_, _) => select();
+    }
+
+    internal void UpdateCount(int count, bool active)
+    {
+        _count = count;
+        AccessibleDescription = count.ToString();
+        UiTheme.Style(this, active ? Ui.ButtonStyle.Selected : Ui.ButtonStyle.Standard);
+        Invalidate();
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        base.OnPaint(e);
+        var inset = Ui.Dip(this, 8);
+        var width = Math.Max(1, ClientSize.Width - inset * 2);
+        TextRenderer.DrawText(e.Graphics, _count.ToString(), CountFont.Value,
+            new Rectangle(inset, inset, width, Ui.Dip(this, 25)), ForeColor,
+            TextFormatFlags.Left | TextFormatFlags.SingleLine);
+        TextRenderer.DrawText(e.Graphics, _caption, Font, new Rectangle(inset, inset + Ui.Dip(this, 26),
+            width, Math.Max(1, ClientSize.Height - inset * 2 - Ui.Dip(this, 26))), ForeColor,
+            TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
+    }
+}
