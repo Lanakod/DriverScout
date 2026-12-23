@@ -6,7 +6,7 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>../../assets/app.ico</ApplicationIcon>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
-    <ApplicationDefaultFont>Segoe UI, 9pt</ApplicationDefaultFont>
+    <ApplicationDefaultFont>Segoe UI, 10pt</ApplicationDefaultFont>
     <AssemblyName>DriverScout</AssemblyName>
     <Product>DriverScout</Product>
     <Description>Portable Windows Hardware ID and Driver Search Utility</Description>

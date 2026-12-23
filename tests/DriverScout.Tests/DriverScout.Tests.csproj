@@ -8,6 +8,7 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" PrivateAssets="all" />
     <ProjectReference Include="../../src/DriverScout.Core/DriverScout.Core.csproj" />
     <Using Include="Xunit" />
+    <Compile Include="../../src/DriverScout.App/Controls/SearchChoices.cs" Link="SearchChoices.cs" />
     <None Update="fixtures/devices.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

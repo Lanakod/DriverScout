@@ -15,21 +15,20 @@ internal static class Program
     {
         var settings = Settings.Load(SettingsPath, out var error);
         ApplicationConfiguration.Initialize();
-#pragma warning disable WFO5001 // WinForms API for native system, light and dark colors.
-        Application.SetColorMode(settings.Theme switch
-        {
-            Theme.Light => SystemColorMode.Classic,
-            Theme.Dark => SystemColorMode.Dark,
-            _ => SystemColorMode.System
-        });
-#pragma warning restore WFO5001
-        LegacyTheme.Configure(settings.Theme);
         var computer = WindowsDevices.Computer();
         Func<CancellationToken, Device[]> scan = WindowsDevices.Scan;
 #if DEBUG
         if (args.Contains("--fixture", StringComparer.Ordinal))
         {
             computer = new("Windows 11 · 10.0.26300", "X64", "Example OEM", "Workstation");
+            if (args.Contains("--fixture-light", StringComparer.Ordinal))
+                settings.Theme = Theme.Light;
+            if (args.Contains("--fixture-dark", StringComparer.Ordinal))
+                settings.Theme = Theme.Dark;
+            if (args.Contains("--fixture-en", StringComparer.Ordinal))
+                settings.Language = "en";
+            if (args.Contains("--fixture-ru", StringComparer.Ordinal))
+                settings.Language = "ru";
             scan = _ =>
             {
                 using var input = typeof(Program).Assembly.GetManifestResourceStream("DriverScout.Fixture")!;
@@ -37,7 +36,18 @@ internal static class Program
             };
         }
 #endif
+        UiTheme.Configure(settings.Theme);
         using var window = new MainForm(settings, error, scan, computer, args.Contains("--manual", StringComparer.Ordinal));
+#if DEBUG
+        if (args.Contains("--fixture", StringComparer.Ordinal) && args.Contains("--fixture-layout", StringComparer.Ordinal))
+        {
+            window.MaximumSize = new(8192, 8192);
+            var scaleArg = args.FirstOrDefault(arg => arg.StartsWith("--fixture-scale=", StringComparison.Ordinal));
+            if (scaleArg is not null && int.TryParse(scaleArg.AsSpan("--fixture-scale=".Length), out var percent) &&
+                percent is 125 or 150 or 200)
+                window.AutoScaleDimensions = new(9600f / percent, 9600f / percent);
+        }
+#endif
         Application.Run(window);
     }
 }

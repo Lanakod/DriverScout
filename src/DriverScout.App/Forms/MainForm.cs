@@ -6,36 +6,28 @@ namespace DriverScout.App;
 
 internal sealed class MainForm : Form
 {
+    private static readonly DeviceFilter?[] Filters =
+        [DeviceFilter.Actionable, DeviceFilter.All, DeviceFilter.MissingDriver, null, DeviceFilter.Disabled, DeviceFilter.AllProblems];
+
     private readonly Settings _settings;
     private readonly Labels _labels;
     private readonly Func<CancellationToken, Device[]> _scan;
     private readonly CancellationTokenSource _closing = new();
     private readonly ComputerInfo _computer;
-    private readonly Label _counts = Ui.Label("");
     private readonly ComboBox _filter;
-    private readonly TextBox _find = new() { Width = 260 };
-    private readonly ListView _list = new()
-    {
-        Dock = DockStyle.Fill,
-        View = View.Details,
-        FullRowSelect = true,
-        HideSelection = false,
-        MultiSelect = false,
-        ShowItemToolTips = true
-    };
-    private readonly TextBox _details = new()
-    {
-        Dock = DockStyle.Fill,
-        Multiline = true,
-        ReadOnly = true,
-        ScrollBars = ScrollBars.Both,
-        WordWrap = false
-    };
+    private readonly TextBox _find = new() { Dock = DockStyle.Fill, Margin = new(0, 0, 0, 8) };
+    private readonly DeviceGrid _list;
+    private readonly DeviceDetails _details;
+    private readonly Panel _detailScroll;
+    private readonly SplitContainer _split;
+    private readonly StatCard[] _cards;
     private readonly ToolStripStatusLabel _status = new();
-    private readonly SearchPanel _search;
+    private readonly ToolStripStatusLabel _visible = new() { Spring = true, TextAlign = ContentAlignment.MiddleRight };
+    private readonly ToolStripStatusLabel _notice = new() { TextAlign = ContentAlignment.MiddleRight, Visible = false };
     private readonly Button _refresh;
     private readonly Button _export;
-    private readonly Size _initialSize;
+    private Bitmap? _logo;
+    private Size _initialSize;
     private Device[] _devices = [];
     private bool _scanning;
     private bool _hasScan;
@@ -49,94 +41,122 @@ internal sealed class MainForm : Form
         _labels = new(settings.Language);
         _scan = scan;
         _computer = computer;
-        _search = new SearchPanel(_labels, _computer);
-        _search.SetProviders(settings);
+        _details = new DeviceDetails(_labels, computer, Notify);
+        _details.SetProviders(settings);
+        _detailScroll = Ui.Scroll(_details);
+        _list = new DeviceGrid(_labels);
         Text = $"DriverScout {Program.Version}";
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         StartPosition = FormStartPosition.CenterScreen;
+        AutoScaleDimensions = new(96, 96);
         AutoScaleMode = AutoScaleMode.Dpi;
-        MinimumSize = new(730, 530);
-        var area = Screen.FromPoint(Cursor.Position).WorkingArea;
-        Size = new(Math.Clamp(settings.Width, MinimumSize.Width, Math.Max(MinimumSize.Width, area.Width)),
-            Math.Clamp(settings.Height, MinimumSize.Height, Math.Max(MinimumSize.Height, area.Height)));
-        _initialSize = Size;
+        MinimumSize = new(480, 330);
+        Size = new(Math.Clamp(settings.Width, 480, 4000), Math.Clamp(settings.Height, 330, 3000));
 
-        _refresh = Ui.Button(T("Сканировать", "Scan"), async () => await Rescan());
-        _export = Ui.Button(T("Экспорт", "Export"), Export);
+        _refresh = Ui.Button(T("Сканировать", "Scan"), async () => await Rescan(), Glyph.Refresh, Ui.ButtonStyle.Primary);
+        _export = Ui.Button(T("Экспорт", "Export"), Export, Glyph.Export);
         _export.Enabled = false;
         var tools = Ui.Row(wrap: true);
-        tools.Controls.AddRange([_refresh, _export, Ui.Button(T("Ручной поиск", "Manual search"), Manual),
-            Ui.Button(T("Настройки", "Settings"), Configure), Ui.Button(T("О программе", "About"), About)]);
+        tools.Controls.AddRange([_refresh, Ui.Button(T("Ручной поиск", "Manual search"), Manual, Glyph.Search), _export,
+            Ui.Button(T("Настройки", "Settings"), Configure, Glyph.Settings),
+            Ui.Button(T("О программе", "About"), About, Glyph.Info)]);
 
-        var system = string.Join("  ·  ", new[] { _computer.Windows, _computer.Architecture,
-            _computer.Manufacturer, _computer.Model }.Where(value => !string.IsNullOrWhiteSpace(value)));
         _filter = Ui.Combo(T("Фильтр устройств", "Device filter"));
-        _filter.Width = 245;
-        Ui.Choices(_filter, Enum.GetValues<DeviceFilter>(), _labels.Filter, settings.Filter);
-        _filter.SelectedIndexChanged += (_, _) => Populate();
+        _filter.Dock = DockStyle.Fill;
+        Ui.Choices(_filter, Filters, FilterName, settings.Filter);
         _find.AccessibleName = T("Поиск устройств", "Find devices");
-        _find.PlaceholderText = T("Поиск устройств  Ctrl+F", "Find devices  Ctrl+F");
-        _find.TextChanged += (_, _) => Populate();
-        var filters = Ui.Row(wrap: true);
-        filters.Controls.AddRange([_filter, _find]);
+        _find.PlaceholderText = T("Поиск устройств · Ctrl+F", "Find devices · Ctrl+F");
+        var filters = new TableLayoutPanel
+        {
+            AutoSize = true,
+            Dock = DockStyle.Fill,
+            ColumnCount = 2,
+            Margin = Padding.Empty,
+            ColumnStyles = { new(SizeType.Percent, 43), new(SizeType.Percent, 57) }
+        };
+        filters.Controls.Add(_filter, 0, 0);
+        filters.Controls.Add(_find, 1, 0);
 
-        _list.AccessibleName = T("Устройства", "Devices");
-        _list.Columns.Add(T("Устройство", "Device"), 205);
-        _list.Columns.Add(T("Код", "Code"), 48);
-        _list.Columns.Add(T("Состояние", "State"), 148);
-        _list.SelectedIndexChanged += (_, _) =>
+        _cards =
+        [
+            new(T("Всего устройств", "All devices"), () => SelectFilter(DeviceFilter.All)),
+            new(T("Без драйвера", "Missing driver"), () => SelectFilter(DeviceFilter.MissingDriver)),
+            new(T("Другие ошибки", "Other problems"), () => SelectFilter(null)),
+            new(T("Отключённые", "Disabled"), () => SelectFilter(DeviceFilter.Disabled))
+        ];
+        _cards[^1].Margin = new(0, 0, 0, 8);
+        var stats = new TableLayoutPanel
+        {
+            AutoSize = true,
+            Dock = DockStyle.Fill,
+            ColumnCount = _cards.Length,
+            Margin = Padding.Empty
+        };
+        for (var index = 0; index < _cards.Length; index++)
+        {
+            stats.ColumnStyles.Add(new(SizeType.Percent, 25));
+            stats.Controls.Add(_cards[index], index, 0);
+        }
+
+        _list.SelectionChanged += (_, _) =>
         {
             if (!_populating)
                 Detail();
         };
-        _list.Resize += (_, _) => SizeColumns();
         _list.ContextMenuStrip = new ContextMenuStrip();
-        _list.ContextMenuStrip.Items.Add(T("Копировать выбранный ID", "Copy selected ID"), null, (_, _) => _search.CopyId());
-        _list.ContextMenuStrip.Items.Add(T("Копировать все Hardware IDs", "Copy all hardware IDs"), null, (_, _) => _search.CopyAll());
-        _list.ContextMenuStrip.Items.Add(T("Копировать поисковую ссылку", "Copy search link"), null, (_, _) => _search.CopyLink());
-        _list.MouseDown += (_, e) =>
-        {
-            if (e.Button == MouseButtons.Right && _list.GetItemAt(e.X, e.Y) is { } row)
-                row.Selected = true;
-        };
-        _details.AccessibleName = T("Сведения об устройстве", "Device details");
-
-        var split = new SplitContainer
+        _list.ContextMenuStrip.Items.Add(T("Копировать выбранный ID", "Copy selected ID"), null, (_, _) => _details.CopySelected());
+        _list.ContextMenuStrip.Items.Add(T("Копировать все Hardware IDs", "Copy all hardware IDs"), null, (_, _) => _details.CopyHardware(true));
+        _list.ContextMenuStrip.Items.Add(T("Копировать поисковую ссылку", "Copy search link"), null, (_, _) => _details.CopyLink());
+        _list.ContextMenuStrip.Opening += (_, e) => e.Cancel = _list.SelectedDevice is null;
+        UiTheme.Apply(_list.ContextMenuStrip);
+        _split = new SplitContainer
         {
             Dock = DockStyle.Fill,
-            Width = 850,
-            SplitterDistance = 400,
-            Panel1MinSize = 245,
-            Panel2MinSize = 290
+            Width = 900,
+            SplitterDistance = 342,
+            SplitterWidth = 8,
+            Panel1MinSize = 152,
+            Panel2MinSize = 236,
+            Margin = Padding.Empty
         };
-        split.Panel1.Controls.Add(_list);
-        var right = Ui.Stack(6);
-        right.Add(_details, SizeType.Percent, 51);
-        var scroll = new Panel { Dock = DockStyle.Fill, AutoScroll = true };
-        _search.Dock = DockStyle.Top;
-        scroll.Controls.Add(_search);
-        right.Add(scroll, SizeType.Percent, 49);
-        split.Panel2.Controls.Add(right);
+        _split.Panel1.Controls.Add(_list);
+        _split.Panel2.Controls.Add(_detailScroll);
 
-        var statusBar = new StatusStrip { Dock = DockStyle.Fill, SizingGrip = true };
-        statusBar.Items.Add(_status);
-        var content = Ui.Stack(12);
-        content.Add(tools);
-        content.Add(Ui.Label(system));
-        content.Add(_counts);
+        var statusBar = new StatusStrip { Dock = DockStyle.Fill, SizingGrip = true, ShowItemToolTips = true, Margin = Padding.Empty };
+        statusBar.Items.AddRange([_status, _notice, _visible]);
+        var content = Ui.Stack(16);
+        content.Add(Header(tools));
+        content.Add(stats);
         content.Add(filters);
-        content.Add(split, SizeType.Percent, 100);
+        content.Add(_split, SizeType.Percent, 100);
         content.Add(statusBar);
         Controls.Add(content);
-        LegacyTheme.Apply(this);
+        UiTheme.Apply(this);
+        SystemColorsChanged += (_, _) =>
+        {
+            UiTheme.Apply(this);
+            UiTheme.Apply(_list.ContextMenuStrip!);
+            _list.ResizeMetrics();
+            Detail();
+        };
 
-        _status.Text = settingsError is null ? T("Готово", "Ready") :
-            T("Настройки не прочитаны. Используются значения по умолчанию.", "Could not read settings. Using defaults.");
-        _status.ToolTipText = settingsError ?? "";
-        statusBar.ShowItemToolTips = true;
-        Populate();
+        _status.Text = T("Готово", "Ready");
+        if (settingsError is not null)
+        {
+            Notify(T("Настройки не прочитаны.", "Could not read settings."));
+            _notice.ToolTipText = settingsError;
+        }
+        _filter.SelectedIndexChanged += (_, _) => Populate();
+        _find.TextChanged += (_, _) => Populate();
         Shown += async (_, _) =>
         {
+            _list.ResizeMetrics();
+            _initialSize = Size;
+            var splitter = (int)(_split.ClientSize.Width * .37);
+            var maximum = _split.ClientSize.Width - _split.Panel2MinSize - _split.SplitterWidth;
+            if (maximum >= _split.Panel1MinSize)
+                _split.SplitterDistance = Math.Clamp(splitter, _split.Panel1MinSize, maximum);
+            Populate();
             if (manual)
                 Manual();
             else
@@ -144,10 +164,119 @@ internal sealed class MainForm : Form
         };
     }
 
+    protected override void OnLoad(EventArgs e)
+    {
+        base.OnLoad(e);
+        var area = Screen.FromControl(this).WorkingArea;
+        Size = new(Math.Min(Width, area.Width), Math.Min(Height, area.Height));
+    }
+
+    private Control Header(FlowLayoutPanel tools)
+    {
+        var header = new TableLayoutPanel
+        {
+            AutoSize = true,
+            Dock = DockStyle.Fill,
+            ColumnCount = 2,
+            Margin = new(0, 0, 0, 12),
+            ColumnStyles = { new(SizeType.AutoSize), new(SizeType.Percent, 100) }
+        };
+        using var icon = Icon is null ? null : new Icon(Icon, 48, 48);
+        _logo = icon?.ToBitmap();
+        header.Controls.Add(new PictureBox
+        {
+            Image = _logo,
+            Size = new(48, 48),
+            SizeMode = PictureBoxSizeMode.Zoom,
+            Margin = new(0, 4, 12, 0),
+            Anchor = AnchorStyles.Top | AnchorStyles.Left,
+            TabStop = false
+        }, 0, 0);
+        var text = Ui.Stack();
+        text.AutoSize = true;
+        var line = Ui.Row(wrap: true);
+        var title = Ui.Label("DriverScout", Ui.TextStyle.Title);
+        title.Margin = new(0, 0, 8, 0);
+        var version = Ui.Label(Program.Version, Ui.TextStyle.Muted);
+        version.Margin = new(0, 0, 0, 0);
+        line.Controls.AddRange([title, version]);
+        text.Add(line);
+        var system = string.Join("  ·  ", new[] { _computer.Windows, _computer.Architecture,
+            _computer.Manufacturer, _computer.Model }.Where(value => !string.IsNullOrWhiteSpace(value)));
+        var systemLabel = Ui.Label(system, Ui.TextStyle.Muted);
+        Ui.Wrap(systemLabel, header, 64);
+        text.Add(systemLabel);
+        header.Controls.Add(text, 1, 0);
+        var first = new RowStyle(SizeType.Absolute);
+        var second = new RowStyle(SizeType.Absolute);
+        var band = new TableLayoutPanel
+        {
+            AutoSize = true,
+            Dock = DockStyle.Fill,
+            ColumnCount = 2,
+            RowCount = 2,
+            Margin = Padding.Empty,
+            ColumnStyles = { new(SizeType.Percent, 42), new(SizeType.Percent, 58) },
+            RowStyles = { first, second }
+        };
+        tools.AutoSize = false;
+        band.Controls.Add(header, 0, 0);
+        band.Controls.Add(tools, 0, 1);
+        band.SetColumnSpan(header, 2);
+        band.SetColumnSpan(tools, 2);
+        var wasWide = false;
+        var arranging = false;
+        void Arrange()
+        {
+            var width = band.ClientSize.Width;
+            if (arranging || width <= 0)
+                return;
+            arranging = true;
+            try
+            {
+                var wide = width >= Ui.Dip(band, 1050);
+                if (wide != wasWide)
+                {
+                    wasWide = wide;
+                    band.SuspendLayout();
+                    band.SetColumnSpan(header, wide ? 1 : 2);
+                    band.SetColumnSpan(tools, 1);
+                    band.SetCellPosition(tools, wide ? new(1, 0) : new(0, 1));
+                    if (!wide)
+                        band.SetColumnSpan(tools, 2);
+                    band.ResumeLayout(false);
+                }
+                var headWidth = wide ? width * 42 / 100 : width;
+                var toolWidth = wide ? width - headWidth : width;
+                var headHeight = header.GetPreferredSize(new Size(headWidth, 0)).Height + header.Margin.Vertical;
+                var toolHeight = tools.GetPreferredSize(new Size(toolWidth, 0)).Height + tools.Margin.Vertical;
+                var firstHeight = wide ? Math.Max(headHeight, toolHeight) : headHeight;
+                var secondHeight = wide ? 0 : toolHeight;
+                if (first.Height != firstHeight)
+                    first.Height = firstHeight;
+                if (second.Height != secondHeight)
+                    second.Height = secondHeight;
+            }
+            finally
+            {
+                arranging = false;
+            }
+        }
+        band.ClientSizeChanged += (_, _) => Arrange();
+        band.Layout += (_, _) => Arrange();
+        return band;
+    }
+
     private string T(string ru, string en) => _labels.T(ru, en);
-    private Device? Selected => _list.SelectedItems.Count == 0 ? null : _list.SelectedItems[0].Tag as Device;
-    private string DeviceName(Device device) => string.IsNullOrWhiteSpace(device.Name)
-        ? T("Неизвестное устройство", "Unknown device") : device.Name;
+    private string FilterName(DeviceFilter? filter) => filter.HasValue ? _labels.Filter(filter.Value) : T("Другие ошибки", "Other problems");
+    private void SelectFilter(DeviceFilter? filter) => _filter.SelectedIndex = Array.IndexOf(Filters, filter);
+
+    private void Notify(string message)
+    {
+        _notice.Text = message;
+        _notice.ToolTipText = message;
+        _notice.Visible = message.Length > 0;
+    }
 
     private async Task Rescan()
     {
@@ -156,9 +285,10 @@ internal sealed class MainForm : Form
         _scanning = true;
         _refresh.Enabled = false;
         _export.Enabled = false;
-        _status.Text = T("Сканирование устройств…", "Scanning devices…");
+        Notify("");
+        _status.Text = _hasScan ? T("Повторное сканирование…", "Rescanning…") : T("Сканирование устройств…", "Scanning devices…");
         if (!_hasScan)
-            _details.Text = _status.Text;
+            Detail();
         try
         {
             var token = _closing.Token;
@@ -171,8 +301,8 @@ internal sealed class MainForm : Form
             Populate();
             var unavailable = devices.Count(d => d.Status.State == DeviceState.Unknown);
             _status.Text = unavailable == 0 ? T("Сканирование завершено", "Scan complete") :
-                T($"Статус недоступен: {unavailable}", $"Status unavailable: {unavailable}");
-            _status.ToolTipText = "";
+                T($"Сканирование завершено · Статус недоступен: {unavailable}", $"Scan complete · Status unavailable: {unavailable}");
+            _status.ToolTipText = T("Сканирование завершено", "Scan complete");
         }
         catch (OperationCanceledException) when (_closing.IsCancellationRequested) { }
         catch (Exception ex) when (ex is Win32Exception or IOException or System.Text.Json.JsonException)
@@ -180,10 +310,10 @@ internal sealed class MainForm : Form
             if (!IsDisposed)
             {
                 _scanFailed = true;
-                _status.Text = T("Ошибка сканирования", "Scan failed") + " · " + ex.Message;
+                _status.Text = T("Ошибка сканирования", "Scan failed");
                 _status.ToolTipText = ex.Message;
                 if (!_hasScan)
-                    _details.Text = _status.Text;
+                    Detail();
             }
         }
         finally
@@ -197,97 +327,61 @@ internal sealed class MainForm : Form
         }
     }
 
-    private void SizeColumns()
-    {
-        _list.Columns[0].Width = Math.Max(105, _list.ClientSize.Width * 51 / 100);
-        _list.Columns[1].Width = Math.Max(42, _list.ClientSize.Width * 12 / 100);
-        _list.Columns[2].Width = Math.Max(100, _list.ClientSize.Width - _list.Columns[0].Width -
-            _list.Columns[1].Width - SystemInformation.VerticalScrollBarWidth - 4);
-    }
-
     private void Populate()
     {
-        var filter = Ui.Value(_filter, DeviceFilter.Actionable);
+        var filter = Ui.Value<DeviceFilter?>(_filter, DeviceFilter.Actionable);
         var query = _find.Text.Trim();
+        var devices = _devices.Where(device =>
+            (filter.HasValue ? device.Status.Matches(filter.Value) : device.Status.State == DeviceState.Problem) &&
+            Matches(device, query)).ToArray();
         _populating = true;
-        _list.BeginUpdate();
         try
         {
-            _list.Items.Clear();
-            foreach (var device in _devices.Where(d => d.Status.Matches(filter) && Matches(d, query)))
-            {
-                var state = device.Status.State;
-                var marker = state switch
-                {
-                    DeviceState.MissingDriver or DeviceState.Problem => "● ",
-                    DeviceState.Disabled => "⊘ ",
-                    DeviceState.Healthy => "✓ ",
-                    _ => "? "
-                };
-                var row = new ListViewItem([DeviceName(device), device.Status.ProblemCode?.ToString() ?? "—",
-                    marker + _labels.State(state)])
-                { Tag = device, ToolTipText = DeviceName(device) };
-                _list.Items.Add(row);
-                if (device.InstanceId.Length > 0 && device.InstanceId.Equals(_selectedInstance, StringComparison.OrdinalIgnoreCase))
-                    row.Selected = true;
-            }
-            if (_list.SelectedItems.Count == 0 && _list.Items.Count > 0)
-                _list.Items[0].Selected = true;
+            _list.SetDevices(devices, _selectedInstance);
         }
         finally
         {
-            _list.EndUpdate();
             _populating = false;
         }
-        var missing = _devices.Count(d => d.Status.State == DeviceState.MissingDriver);
-        var problems = _devices.Count(d => d.Status.State == DeviceState.Problem);
-        var disabled = _devices.Count(d => d.Status.State == DeviceState.Disabled);
-        _counts.Text = T($"Устройства  {_devices.Length}     Без драйвера  {missing}     Ошибки  {problems}     Отключены  {disabled}",
-            $"Devices  {_devices.Length}     Missing driver  {missing}     Other problems  {problems}     Disabled  {disabled}");
+
+        _cards[0].UpdateCount(_devices.Length, filter == DeviceFilter.All);
+        _cards[1].UpdateCount(_devices.Count(d => d.Status.State == DeviceState.MissingDriver), filter == DeviceFilter.MissingDriver);
+        _cards[2].UpdateCount(_devices.Count(d => d.Status.State == DeviceState.Problem), filter is null);
+        _cards[3].UpdateCount(_devices.Count(d => d.Status.State == DeviceState.Disabled), filter == DeviceFilter.Disabled);
+        _visible.Text = T($"Показано: {devices.Length}", $"Shown: {devices.Length}");
         Detail();
     }
 
     private bool Matches(Device d, string query) => query.Length == 0 ||
-        new[] { DeviceName(d), d.Description, d.Manufacturer, d.Class, d.InstanceId, d.Status.ProblemCode?.ToString() ?? "" }
+        new[] { _list.DeviceName(d), d.Description, d.Manufacturer, d.Class, d.InstanceId, d.Status.ProblemCode?.ToString() ?? "" }
             .Concat(d.HardwareIds).Concat(d.CompatibleIds)
             .Any(value => value.Contains(query, StringComparison.OrdinalIgnoreCase));
 
     private void Detail()
     {
-        var device = Selected;
-        if (device is null)
+        var device = _list.SelectedDevice;
+        if (device is not null && device.InstanceId != _selectedInstance)
         {
-            _details.Text = !_hasScan ? _scanFailed ? _status.Text : T("Запустите сканирование.", "Run a scan.") :
-                _devices.Any(d => d.Status.Matches(DeviceFilter.Actionable)) || !string.IsNullOrWhiteSpace(_find.Text)
-                    ? T("Нет устройств по этому фильтру.", "No devices match this filter.") :
-                    T("Нет устройств, требующих внимания.", "No devices require attention.");
-            _search.SetIds([], [], null, _settings.PreferredId);
-            return;
+            _selectedInstance = device.InstanceId;
+            _detailScroll.AutoScrollPosition = Point.Empty;
         }
 
-        _selectedInstance = device.InstanceId;
-        var status = device.Status;
-        var text = new StringBuilder(DeviceName(device)).AppendLine().AppendLine(
-            $"{status.ProblemCode?.ToString() ?? "—"}  ·  {_labels.Problem(status)}");
-        text.AppendLine(status.Result == 0 ? $"DN status  0x{status.Flags:X8}" : $"CONFIGRET  0x{status.Result:X8}");
-        void Field(string name, string value)
-        {
-            if (value.Length > 0)
-                text.Append(name).Append("  ").AppendLine(value);
-        }
+        string empty;
+        if (!_hasScan)
+            empty = _scanFailed ? T("Не удалось просканировать устройства. Повторите попытку.", "Could not scan devices. Try again.")
+                : _scanning ? T("Ожидаем сведения об устройствах…", "Reading device information…")
+                : T("Запустите сканирование, чтобы увидеть устройства.", "Run a scan to see your devices.");
+        else if (!string.IsNullOrWhiteSpace(_find.Text) && _list.Rows.Count == 0)
+            empty = T("По этому запросу ничего не найдено.", "No devices match this search.");
+        else if (_list.Rows.Count > 0)
+            empty = T("Выберите устройство в списке.", "Select a device from the list.");
+        else if (Ui.Value<DeviceFilter?>(_filter, DeviceFilter.Actionable) == DeviceFilter.Actionable &&
+            !_devices.Any(d => d.Status.Matches(DeviceFilter.Actionable)))
+            empty = T("Нет устройств, требующих внимания.", "No devices require attention.");
+        else
+            empty = T("Нет устройств по этому фильтру.", "No devices match this filter.");
 
-        Field(T("Описание", "Description"), device.Description);
-        Field(T("Производитель", "Manufacturer"), device.Manufacturer);
-        Field(T("Класс", "Class"), device.Class);
-        Field("Device Instance ID", device.InstanceId);
-        Field(T("Поставщик драйвера", "Driver provider"), device.DriverProvider);
-        Field(T("Версия драйвера", "Driver version"), device.DriverVersion);
-        Field("INF", device.DriverInf);
-        Field(T("Ключ драйвера", "Driver key"), device.DriverKey);
-        text.AppendLine().AppendLine("Hardware IDs").AppendLine(string.Join(Environment.NewLine, device.HardwareIds))
-            .AppendLine("Compatible IDs").AppendLine(string.Join(Environment.NewLine, device.CompatibleIds));
-        _details.Text = text.ToString();
-        _search.SetIds(device.HardwareIds, device.CompatibleIds, device.Name, _settings.PreferredId);
+        _details.SetDevice(device, empty, _settings.PreferredId);
     }
 
     private void Manual()
@@ -301,10 +395,12 @@ internal sealed class MainForm : Form
         using var form = new SettingsForm(_labels, _settings);
         if (form.ShowDialog(this) != DialogResult.OK)
             return;
-        _search.SetProviders(_settings);
-        Ui.Choices(_filter, Enum.GetValues<DeviceFilter>(), _labels.Filter, _settings.Filter);
+        _details.SetProviders(_settings);
+        Ui.Choices(_filter, Filters, FilterName, _settings.Filter);
         Populate();
         SaveSettings();
+        if (_settings.Language != (_labels.English ? "en" : "ru"))
+            Notify(T("Язык изменится при следующем запуске.", "Language changes on next launch."));
     }
 
     private void SaveSettings()
@@ -312,16 +408,16 @@ internal sealed class MainForm : Form
         try
         {
             var size = WindowState == FormWindowState.Normal ? Size : RestoreBounds.Size;
-            _settings.Width = size.Width;
-            _settings.Height = size.Height;
+            _settings.Width = (int)Math.Round(size.Width * (96d / DeviceDpi));
+            _settings.Height = (int)Math.Round(size.Height * (96d / DeviceDpi));
             _settings.Save(Program.SettingsPath);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            _status.Text = T("Не удалось записать настройки.", "Could not save settings.");
-            _status.ToolTipText = ex.Message;
+            Notify(T("Не удалось записать настройки.", "Could not save settings."));
+            _notice.ToolTipText = ex.Message;
             if (!Disposing && !_closing.IsCancellationRequested)
-                Ui.Error(this, _status.Text + "\n" + ex.Message);
+                Ui.Error(this, _notice.Text + "\n" + ex.Message);
         }
     }
 
@@ -330,8 +426,8 @@ internal sealed class MainForm : Form
         using var dialog = new Form
         {
             Text = T("О программе", "About"),
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            Size = new(650, 310),
+            MinimumSize = new(400, 250),
             StartPosition = FormStartPosition.CenterParent,
             FormBorderStyle = FormBorderStyle.FixedDialog,
             MaximizeBox = false,
@@ -339,12 +435,13 @@ internal sealed class MainForm : Form
             ShowInTaskbar = false,
             AutoScaleMode = AutoScaleMode.Dpi
         };
-        var body = Ui.Stack(16);
-        body.AutoSize = true;
-        body.Add(Ui.Label($"DriverScout {Program.Version}  ·  Lanakod"));
-        body.Add(Ui.Label("MIT + NO CLAUDE License (MITNC-1.0)"));
-        body.Add(Ui.Label(_labels.Advice));
-        var links = Ui.Row();
+        var body = Ui.Card(16);
+        body.Add(Ui.Label($"DriverScout {Program.Version}", Ui.TextStyle.Title));
+        body.Add(Ui.Label("Lanakod  ·  MIT + NO CLAUDE License (MITNC-1.0)", Ui.TextStyle.Muted));
+        var advice = Ui.Label(_labels.Advice);
+        Ui.Wrap(advice, body);
+        body.Add(advice);
+        var links = Ui.Row(wrap: true);
         const string repository = "https://github.com/Lanakod/DriverScout";
         links.Controls.AddRange([Ui.Button("GitHub", () => Ui.Open(dialog, repository, _labels)),
             Ui.Button(T("Релизы", "Releases"), () => Ui.Open(dialog, repository + "/releases", _labels)),
@@ -353,8 +450,8 @@ internal sealed class MainForm : Form
         if (typeof(Program).Assembly.GetManifestResourceInfo("DriverScout.RuntimeLicense.Core") is not null)
             links.Controls.Add(Ui.Button(T("Лицензии .NET", ".NET licenses"), () => RuntimeLicenses(dialog)));
         body.Add(links);
-        dialog.Controls.Add(body);
-        LegacyTheme.Apply(dialog);
+        dialog.Controls.Add(Ui.Scroll(body));
+        Ui.PrepareDialog(dialog);
         dialog.ShowDialog(this);
     }
 
@@ -383,7 +480,8 @@ internal sealed class MainForm : Form
             ShowInTaskbar = false,
             AutoScaleMode = AutoScaleMode.Dpi
         };
-        var body = Ui.Stack(10);
+        var body = Ui.Stack(16);
+        body.Add(Ui.Label(dialog.Text, Ui.TextStyle.Heading));
         body.Add(new TextBox
         {
             Dock = DockStyle.Fill,
@@ -391,6 +489,7 @@ internal sealed class MainForm : Form
             ReadOnly = true,
             ScrollBars = ScrollBars.Both,
             WordWrap = false,
+            Font = Ui.IdFont,
             Text = notices.ToString(),
             AccessibleName = dialog.Text
         }, SizeType.Percent, 100);
@@ -399,7 +498,7 @@ internal sealed class MainForm : Form
             Ui.Open(dialog, "https://github.com/dotnet/core/blob/main/license-information-windows.md", _labels)));
         body.Add(links);
         dialog.Controls.Add(body);
-        LegacyTheme.Apply(dialog);
+        Ui.PrepareDialog(dialog);
         dialog.ShowDialog(owner);
     }
 
@@ -426,7 +525,7 @@ internal sealed class MainForm : Form
             File.WriteAllText(dialog.FileName,
                 Reports.Render(format, _computer, _devices, _settings.Providers(), _labels, options.IncludeInstance),
                 new UTF8Encoding(format == ReportFormat.Csv));
-            _status.Text = T("Отчёт сохранён", "Report saved");
+            Notify(T("Отчёт сохранён.", "Report saved."));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -440,8 +539,8 @@ internal sealed class MainForm : Form
         {
             case Keys.F5: _ = Rescan(); return true;
             case Keys.Control | Keys.F: _find.Focus(); _find.SelectAll(); return true;
-            case Keys.Control | Keys.C when !_find.Focused && !(_details.Focused && _details.SelectionLength > 0):
-                _search.CopyId(); return true;
+            case Keys.Control | Keys.C when !Ui.HasTextSelection(this):
+                _details.CopySelected(); return true;
             case Keys.Control | Keys.S: Export(); return true;
             default: return base.ProcessCmdKey(ref msg, keyData);
         }
@@ -454,7 +553,7 @@ internal sealed class MainForm : Form
             return;
         _closing.Cancel();
         var size = WindowState == FormWindowState.Normal ? Size : RestoreBounds.Size;
-        if (size != _initialSize && (size.Width != _settings.Width || size.Height != _settings.Height))
+        if (_initialSize != Size.Empty && size != _initialSize)
             SaveSettings();
     }
 
@@ -464,6 +563,7 @@ internal sealed class MainForm : Form
         {
             _closing.Dispose();
             _list.ContextMenuStrip?.Dispose();
+            _logo?.Dispose();
             Icon?.Dispose();
         }
         base.Dispose(disposing);

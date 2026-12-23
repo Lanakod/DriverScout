@@ -14,7 +14,7 @@ internal sealed class ManualForm : Form
         Text = labels.T("Ручной поиск", "Manual search");
         StartPosition = FormStartPosition.CenterParent;
         Size = new(755, 535);
-        MinimumSize = new(525, 420);
+        MinimumSize = new(445, 330);
         AutoScaleMode = AutoScaleMode.Dpi;
         var prompt = labels.T("Вставьте Hardware IDs, по одному на строку.", "Paste one hardware ID per line.");
         _input = new TextBox
@@ -24,27 +24,31 @@ internal sealed class ManualForm : Form
             AcceptsReturn = true,
             ScrollBars = ScrollBars.Both,
             WordWrap = false,
+            Font = Ui.IdFont,
             AccessibleName = prompt,
             MaxLength = 100_000
         };
-        _search = new SearchPanel(labels, computer) { Dock = DockStyle.Top };
+        var status = Ui.Label("", Ui.TextStyle.Muted);
+        _search = new SearchPanel(labels, computer, text => status.Text = text);
         _search.SetProviders(settings);
-        _copyLinks = Ui.Button(labels.T("Все ссылки", "Copy all links"), () => _search.CopyLinks(_ids));
+        _copyLinks = Ui.Button(labels.T("Копировать все ссылки", "Copy all links"), () => _search.CopyLinks(_ids), Glyph.Clipboard, Ui.ButtonStyle.Primary);
         _copyLinks.Enabled = false;
         var close = Ui.Button(labels.T("Закрыть", "Close"), Close);
         close.DialogResult = DialogResult.Cancel;
         CancelButton = close;
         var actions = Ui.Row();
         actions.Controls.AddRange([_copyLinks, close]);
-        var scroll = new Panel { Dock = DockStyle.Fill, AutoScroll = true };
-        scroll.Controls.Add(_search);
-        var body = Ui.Stack(12);
-        body.Add(Ui.Label(prompt));
-        body.Add(_input, SizeType.Percent, 38);
-        body.Add(scroll, SizeType.Percent, 62);
+        var search = Ui.Card();
+        search.Add(_search);
+        var body = Ui.Stack(16);
+        body.Add(Ui.Label(Text, Ui.TextStyle.Heading));
+        body.Add(Ui.Label(prompt, Ui.TextStyle.Muted));
+        body.Add(_input, SizeType.Percent, 33);
+        body.Add(Ui.Scroll(search), SizeType.Percent, 67);
         body.Add(actions);
+        body.Add(status);
         Controls.Add(body);
-        LegacyTheme.Apply(this);
+        Ui.PrepareDialog(this);
         _input.TextChanged += (_, _) =>
         {
             _ids = _input.Lines.Select(id => id.Trim()).Where(id => id.Length > 0)
@@ -52,6 +56,7 @@ internal sealed class ManualForm : Form
             _search.SetIds(_ids, [], null, settings.PreferredId);
             _copyLinks.Enabled = _ids.Length > 0 && settings.Providers().Any(p => p.Enabled);
         };
+        _search.SetIds([], [], null, settings.PreferredId);
         ActiveControl = _input;
     }
 }
@@ -70,26 +75,28 @@ internal sealed class ExportOptions : Form
         MaximizeBox = false;
         MinimizeBox = false;
         ShowInTaskbar = false;
-        AutoSize = true;
-        AutoSizeMode = AutoSizeMode.GrowAndShrink;
+        Size = new(560, 224);
         _instance = new CheckBox
         {
             AutoSize = true,
-            Text = labels.T("Включить Device Instance ID (может содержать серийный номер)",
-                "Include Device Instance ID (may contain a serial number)")
+            Text = labels.T("Включить Device Instance ID", "Include Device Instance ID")
         };
-        var ok = Ui.Button(labels.T("Продолжить", "Continue"), () => DialogResult = DialogResult.OK);
+        var ok = Ui.Button(labels.T("Продолжить", "Continue"), () => DialogResult = DialogResult.OK, Glyph.Export, Ui.ButtonStyle.Primary);
         var cancel = Ui.Button(labels.T("Отмена", "Cancel"), () => DialogResult = DialogResult.Cancel);
         AcceptButton = ok;
         CancelButton = cancel;
         var buttons = Ui.Row();
         buttons.Controls.AddRange([ok, cancel]);
-        var body = Ui.Stack(12);
-        body.AutoSize = true;
+        var body = Ui.Card(16);
+        body.Add(Ui.Label(Text, Ui.TextStyle.Heading));
         body.Add(_instance);
+        var hint = Ui.Label(labels.T("Идентификаторы экземпляров могут содержать серийные номера.",
+            "Instance IDs may contain device serial numbers."), Ui.TextStyle.Muted);
+        Ui.Wrap(hint, body);
+        body.Add(hint);
         body.Add(buttons);
-        Controls.Add(body);
-        LegacyTheme.Apply(this);
+        Controls.Add(Ui.Scroll(body));
+        Ui.PrepareDialog(this);
     }
 }
 
@@ -120,7 +127,7 @@ internal sealed class SettingsForm : Form
         Text = T("Настройки", "Settings");
         StartPosition = FormStartPosition.CenterParent;
         Size = new(825, 620);
-        MinimumSize = new(595, 555);
+        MinimumSize = new(465, 385);
         AutoScaleMode = AutoScaleMode.Dpi;
 
         _language = Ui.Combo(T("Язык", "Language"));
@@ -179,21 +186,29 @@ internal sealed class SettingsForm : Form
             fields.Controls.Add(field, 1, index);
         }
 
-        var save = Ui.Button(T("Сохранить", "Save"), Save);
+        var save = Ui.Button(T("Сохранить", "Save"), Save, style: Ui.ButtonStyle.Primary);
         var cancel = Ui.Button(T("Отмена", "Cancel"), () => DialogResult = DialogResult.Cancel);
         AcceptButton = save;
         CancelButton = cancel;
         var buttons = Ui.Row();
         buttons.Controls.AddRange([save, cancel]);
-        var body = Ui.Stack(12);
-        body.Add(fields);
-        body.Add(Ui.Label(T("Язык и тема применяются при следующем запуске.", "Language and theme apply on next launch.")));
-        body.Add(Ui.Label(T("Пользовательские HTTPS-шаблоны должны содержать {id}.", "Custom HTTPS templates require {id}.")));
+        var general = Ui.Card();
+        general.Add(Ui.Label(T("Общие настройки", "General settings"), Ui.TextStyle.Heading));
+        general.Add(fields);
+        var restart = Ui.Label(T("Язык и тема применяются при следующем запуске.", "Language and theme apply on next launch."), Ui.TextStyle.Muted);
+        Ui.Wrap(restart, general);
+        general.Add(restart);
+        var body = Ui.Stack(16);
+        body.Add(general);
+        body.Add(Ui.Label(T("Поисковые сервисы", "Search providers"), Ui.TextStyle.Heading));
+        var templates = Ui.Label(T("Пользовательские HTTPS-шаблоны должны содержать {id}.", "Custom HTTPS templates require {id}."), Ui.TextStyle.Muted);
+        Ui.Wrap(templates, body);
+        body.Add(templates);
         body.Add(_providers, SizeType.Percent, 100);
         body.Add(edit);
         body.Add(buttons);
         Controls.Add(body);
-        LegacyTheme.Apply(this);
+        Ui.PrepareDialog(this);
     }
 
     private string T(string ru, string en) => _labels.T(ru, en);
