@@ -1,8 +1,8 @@
 [
   {
-    "friendlyName": "PCI test adapter",
-    "description": "PCI test adapter",
-    "manufacturer": "Fixture",
+    "friendlyName": "PCIe Ethernet Controller",
+    "description": "PCIe Gigabit Ethernet adapter",
+    "manufacturer": "Example Devices",
     "class": "Net",
     "instanceId": "TEST\\PCI\\PRIVATE-EXAMPLE-001",
     "hardwareIds": ["PCI\\VEN_1234&DEV_5678&SUBSYS_00011234&REV_01", "PCI\\VEN_1234&DEV_5678"],
@@ -10,12 +10,15 @@
     "status": { "result": 0, "flags": 1024, "code": 28 }
   },
   {
-    "friendlyName": "USB test controller",
-    "description": "USB test controller",
-    "manufacturer": "Fixture",
+    "friendlyName": "Composite USB Controller",
+    "description": "Composite USB device with a diagnostic interface",
+    "manufacturer": "Example Devices",
     "class": "USB",
     "instanceId": "TEST\\USB\\PRIVATE-EXAMPLE-002",
-    "hardwareIds": ["USB\\VID_1234&PID_5678&REV_0100&MI_02"],
+    "hardwareIds": [
+      "USB\\VID_1234&PID_5678&REV_0100&MI_02",
+      "HID\\VEN_1234&DEV_5678&SUBSYS_00011234&REV_0100&COL01&USAGEPAGE_000C&USAGE_0001&COMPONENT_MANAGEMENT_INTERFACE_EXTENDED_DIAGNOSTICS_EXAMPLE_0123456789"
+    ],
     "compatibleIds": ["USB\\Class_03"],
     "status": { "result": 0, "flags": 1024, "code": 43 }
   },
