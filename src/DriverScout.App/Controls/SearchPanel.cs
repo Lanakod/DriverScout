@@ -129,6 +129,8 @@ internal sealed class SearchPanel : TableLayoutPanel
                 if (Link(provider, _selected) is { } url)
                     Ui.Open(this, url.AbsoluteUri, _labels);
             }, provider.Category == ProviderCategory.Official ? Glyph.Shield : Glyph.External, compact: true);
+            button.Padding = new(4, 2, 4, 2);
+            button.Margin = new(0, 0, 4, 4);
             _tips.SetToolTip(button, name + "\n" + _labels.Advice);
             _providerButtons.Add((provider, button));
             _providersRow.Controls.Add(button);
