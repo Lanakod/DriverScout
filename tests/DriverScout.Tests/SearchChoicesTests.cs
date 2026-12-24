@@ -19,6 +19,15 @@ public sealed class SearchChoicesTests
     }
 
     [Fact]
+    public void AnIdSharedByBothSourcesRemainsAvailableInEachCategory()
+    {
+        const string id = @"USB\Class_03";
+        var options = SearchChoices.VisibleOptions([id], [id, id.ToLowerInvariant()], null);
+        Assert.Equal(new SearchId(id, IdKind.Full), Assert.Single(options, option => option.Kind == IdKind.Full));
+        Assert.Equal(new SearchId(id, IdKind.Compatible), Assert.Single(options, option => option.Kind == IdKind.Compatible));
+    }
+
+    [Fact]
     public void UnavailableVariantsAreNotInvented()
     {
         Assert.Equal([new SearchId(@"ACPI\TEST0001", IdKind.Full)],

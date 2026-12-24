@@ -32,6 +32,33 @@ public sealed class Labels(string? language)
         _ => State(status.State)
     };
 
+    public string? DiagnosticHint(Device device)
+    {
+        const string descriptorFailure = @"USB\DEVICE_DESCRIPTOR_FAILURE";
+        if (device.HardwareIds.Concat(device.CompatibleIds).Any(id =>
+            id.Equals(descriptorFailure, StringComparison.OrdinalIgnoreCase) ||
+            id.StartsWith(descriptorFailure + "&", StringComparison.OrdinalIgnoreCase)))
+        {
+            return T("Windows не смогла прочитать дескриптор USB-устройства. По этому ID нельзя определить модель. Проверьте другой USB-порт, кабель и питание, затем переподключите устройство.",
+                "Windows could not read the USB device descriptor. This ID cannot identify the model. Try another USB port, check the cable and power, then reconnect the device.");
+        }
+
+        return device.Status.ProblemCode switch
+        {
+            10 => T("Проверьте подключение и наличие подходящего драйвера.",
+                "Check the connection and look for a compatible driver."),
+            22 => T("Если устройство нужно, включите его в диспетчере устройств.",
+                "If you need the device, enable it in Device Manager."),
+            28 => T("Поищите драйвер у производителя устройства или в Microsoft Update Catalog.",
+                "Look for a driver from the device manufacturer or Microsoft Update Catalog."),
+            43 => T("Причина может быть связана с устройством, подключением, прошивкой или драйвером.",
+                "Possible causes include hardware, connection, firmware or driver issues."),
+            52 => T("Поищите совместимый подписанный драйвер у производителя или в Microsoft Update Catalog.",
+                "Look for a compatible signed driver from the manufacturer or Microsoft Update Catalog."),
+            _ => null
+        };
+    }
+
     public string Filter(DeviceFilter filter) => filter switch
     {
         DeviceFilter.Actionable => T("Проблемные, кроме отключённых", "Problems excluding disabled"),

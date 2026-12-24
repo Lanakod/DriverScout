@@ -12,7 +12,7 @@ internal sealed class DeviceGrid : DataGridView
         _labels = labels;
         AccessibleName = T("Устройства", "Devices");
         Dock = DockStyle.Fill;
-        BorderStyle = BorderStyle.FixedSingle;
+        BorderStyle = BorderStyle.None;
         RowHeadersVisible = false;
         ReadOnly = true;
         AllowUserToAddRows = false;
@@ -38,7 +38,7 @@ internal sealed class DeviceGrid : DataGridView
             MinimumWidth = 28,
             ImageLayout = DataGridViewImageCellLayout.Normal
         });
-        Columns.Add(new DataGridViewTextBoxColumn { HeaderText = T("Устройство", "Device"), FillWeight = 58, MinimumWidth = 62 });
+        Columns.Add(new DataGridViewTextBoxColumn { HeaderText = T("Устройство", "Device"), FillWeight = 72, MinimumWidth = 62 });
         Columns.Add(new DataGridViewTextBoxColumn
         {
             HeaderText = T("Код", "Code"),
@@ -46,7 +46,7 @@ internal sealed class DeviceGrid : DataGridView
             Width = 49,
             MinimumWidth = 42
         });
-        Columns.Add(new DataGridViewTextBoxColumn { HeaderText = T("Состояние", "Status"), FillWeight = 42, MinimumWidth = 108 });
+        Columns.Add(new DataGridViewTextBoxColumn { HeaderText = T("Состояние", "Status"), FillWeight = 28, MinimumWidth = 108 });
         foreach (DataGridViewColumn column in Columns)
             column.SortMode = DataGridViewColumnSortMode.NotSortable;
         CellFormatting += (_, e) =>
@@ -55,7 +55,7 @@ internal sealed class DeviceGrid : DataGridView
             {
                 var color = UiTheme.Status(device.Status.State);
                 e.CellStyle!.ForeColor = color;
-                if (!SystemInformation.HighContrast)
+                if (!UiTheme.HighContrast)
                     e.CellStyle.SelectionForeColor = color;
             }
         };
@@ -148,14 +148,16 @@ internal sealed class StatCard : Button
 {
     private static readonly Lazy<Font> CountFont = new(() => new("Segoe UI", 15, FontStyle.Bold));
     private readonly string _caption;
+    private readonly DeviceState? _state;
     private int _count;
 
-    internal StatCard(string caption, Action select)
+    internal StatCard(string caption, Action select, DeviceState? state = null)
     {
         _caption = caption;
+        _state = state;
         Dock = DockStyle.Fill;
-        Height = 62;
-        Margin = new(0, 0, 8, 8);
+        Height = 52;
+        Margin = new(0, 0, 6, 6);
         AccessibleName = caption;
         UiTheme.Style(this, Ui.ButtonStyle.Standard);
         Click += (_, _) => select();
@@ -172,13 +174,14 @@ internal sealed class StatCard : Button
     protected override void OnPaint(PaintEventArgs e)
     {
         base.OnPaint(e);
-        var inset = Ui.Dip(this, 8);
+        var inset = Ui.Dip(this, 6);
         var width = Math.Max(1, ClientSize.Width - inset * 2);
         TextRenderer.DrawText(e.Graphics, _count.ToString(), CountFont.Value,
-            new Rectangle(inset, inset, width, Ui.Dip(this, 25)), ForeColor,
+            new Rectangle(inset, inset, width, Ui.Dip(this, 23)),
+            _count > 0 && !UiTheme.HighContrast && _state is { } state ? UiTheme.Status(state) : ForeColor,
             TextFormatFlags.Left | TextFormatFlags.SingleLine);
-        TextRenderer.DrawText(e.Graphics, _caption, Font, new Rectangle(inset, inset + Ui.Dip(this, 26),
-            width, Math.Max(1, ClientSize.Height - inset * 2 - Ui.Dip(this, 26))), ForeColor,
+        TextRenderer.DrawText(e.Graphics, _caption, Font, new Rectangle(inset, inset + Ui.Dip(this, 24),
+            width, Math.Max(1, ClientSize.Height - inset * 2 - Ui.Dip(this, 24))), ForeColor,
             TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
     }
 }

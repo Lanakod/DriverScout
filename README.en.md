@@ -25,16 +25,17 @@ DriverScout helps IT support staff find suitable drivers for problem devices. It
 
 ## Interface
 
-![DriverScout in the light theme with synthetic devices](assets/screenshot-light.png)
+![Compact driver search in the light theme with synthetic devices](assets/screenshot-light.png)
 
-![DriverScout in the dark theme with synthetic devices](assets/screenshot-dark.png)
+![USB descriptor failure guidance in the dark theme on a synthetic device](assets/screenshot-dark.png)
 
 ## Features
 
 - Automatic scans of present devices, a dedicated Code 28 category and problem filters.
 - Hardware IDs, compatible IDs, device status, problem codes and installed driver details.
 - Search a full or shortened PCI/USB ID, a selected compatible ID or the device name when hardware IDs are unavailable.
-- Statistics cards switch filters. The device pane provides hardware IDs, quick query variants and expandable technical details.
+- Statistics cards switch filters. Select a hardware or compatible ID, copy it and open a search provider from one panel.
+- Local hints suggest what to check for common error codes and USB descriptor failures. [Device Manager error codes](https://support.microsoft.com/en-us/windows/hardware/drivers/error-codes-in-device-manager-in-windows).
 - Multi-ID manual lookup, clipboard and export. Russian and English interface, system, light and dark themes.
 
 ## Use cases

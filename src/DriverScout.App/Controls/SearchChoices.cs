@@ -7,6 +7,11 @@ internal static class SearchChoices
     internal static IReadOnlyList<SearchId> VisibleOptions(string[] hardware, string[] compatible, string? name)
     {
         var options = HardwareIds.Options(hardware, compatible, name);
+        var compatibleAliases = compatible.Where(id => !string.IsNullOrWhiteSpace(id))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Where(id => !options.Any(option => option.Kind == IdKind.Compatible &&
+                option.Value.Equals(id, StringComparison.OrdinalIgnoreCase)))
+            .Select(id => new SearchId(id, IdKind.Compatible)).ToArray();
         var firstFull = options.FirstOrDefault(id => id.Kind == IdKind.Full);
         if (firstFull is null)
             return options;
@@ -19,6 +24,6 @@ internal static class SearchChoices
             if (preferred is { Kind: IdKind.Full } && preferred != firstFull)
                 aliases.Add(preferred with { Kind = kind });
         }
-        return aliases.Count == 0 ? options : [.. aliases, .. options];
+        return aliases.Count == 0 && compatibleAliases.Length == 0 ? options : [.. aliases, .. options, .. compatibleAliases];
     }
 }

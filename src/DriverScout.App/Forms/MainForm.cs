@@ -26,6 +26,7 @@ internal sealed class MainForm : Form
     private readonly ToolStripStatusLabel _notice = new() { TextAlign = ContentAlignment.MiddleRight, Visible = false };
     private readonly Button _refresh;
     private readonly Button _export;
+    private readonly ContextMenuStrip _additional = new();
     private Bitmap? _logo;
     private Size _initialSize;
     private Device[] _devices = [];
@@ -53,19 +54,28 @@ internal sealed class MainForm : Form
         MinimumSize = new(480, 330);
         Size = new(Math.Clamp(settings.Width, 480, 4000), Math.Clamp(settings.Height, 330, 3000));
 
-        _refresh = Ui.Button(T("Сканировать", "Scan"), async () => await Rescan(), Glyph.Refresh, Ui.ButtonStyle.Primary);
-        _export = Ui.Button(T("Экспорт", "Export"), Export, Glyph.Export);
+        _refresh = Ui.Button(T("Сканировать", "Scan"), async () => await Rescan(), Glyph.Refresh, Ui.ButtonStyle.Primary, compact: true);
+        _export = Ui.Button(T("Экспорт", "Export"), Export, Glyph.Export, compact: true);
         _export.Enabled = false;
         var tools = Ui.Row(wrap: true);
-        tools.Controls.AddRange([_refresh, Ui.Button(T("Ручной поиск", "Manual search"), Manual, Glyph.Search), _export,
-            Ui.Button(T("Настройки", "Settings"), Configure, Glyph.Settings),
-            Ui.Button(T("О программе", "About"), About, Glyph.Info)]);
+        _additional.Items.Add(T("О программе", "About"), null, (_, _) => About());
+        var more = Ui.Button("⋯", () => { }, compact: true);
+        more.AccessibleName = T("Дополнительные действия", "More actions");
+        more.Click += (_, _) =>
+        {
+            UiTheme.Apply(_additional);
+            _additional.Show(more, new Point(more.Width, more.Height), ToolStripDropDownDirection.BelowLeft);
+        };
+        tools.Controls.AddRange([_refresh, Ui.Button(T("Ручной поиск", "Manual search"), Manual, Glyph.Search, compact: true), _export,
+            Ui.Button(T("Настройки", "Settings"), Configure, Glyph.Settings, compact: true), more]);
 
         _filter = Ui.Combo(T("Фильтр устройств", "Device filter"));
         _filter.Dock = DockStyle.Fill;
         Ui.Choices(_filter, Filters, FilterName, settings.Filter);
         _find.AccessibleName = T("Поиск устройств", "Find devices");
         _find.PlaceholderText = T("Поиск устройств · Ctrl+F", "Find devices · Ctrl+F");
+        _find.BorderStyle = BorderStyle.None;
+        _find.Margin = Padding.Empty;
         var filters = new TableLayoutPanel
         {
             AutoSize = true,
@@ -75,16 +85,16 @@ internal sealed class MainForm : Form
             ColumnStyles = { new(SizeType.Percent, 43), new(SizeType.Percent, 57) }
         };
         filters.Controls.Add(_filter, 0, 0);
-        filters.Controls.Add(_find, 1, 0);
+        filters.Controls.Add(Ui.Field(_find, 3), 1, 0);
 
         _cards =
         [
             new(T("Всего устройств", "All devices"), () => SelectFilter(DeviceFilter.All)),
-            new(T("Без драйвера", "Missing driver"), () => SelectFilter(DeviceFilter.MissingDriver)),
-            new(T("Другие ошибки", "Other problems"), () => SelectFilter(null)),
-            new(T("Отключённые", "Disabled"), () => SelectFilter(DeviceFilter.Disabled))
+            new(T("Без драйвера", "Missing driver"), () => SelectFilter(DeviceFilter.MissingDriver), DeviceState.MissingDriver),
+            new(T("Другие ошибки", "Other problems"), () => SelectFilter(null), DeviceState.Problem),
+            new(T("Отключённые", "Disabled"), () => SelectFilter(DeviceFilter.Disabled), DeviceState.Disabled)
         ];
-        _cards[^1].Margin = new(0, 0, 0, 8);
+        _cards[^1].Margin = new(0, 0, 0, 6);
         var stats = new TableLayoutPanel
         {
             AutoSize = true,
@@ -105,7 +115,7 @@ internal sealed class MainForm : Form
         };
         _list.ContextMenuStrip = new ContextMenuStrip();
         _list.ContextMenuStrip.Items.Add(T("Копировать выбранный ID", "Copy selected ID"), null, (_, _) => _details.CopySelected());
-        _list.ContextMenuStrip.Items.Add(T("Копировать все Hardware IDs", "Copy all hardware IDs"), null, (_, _) => _details.CopyHardware(true));
+        _list.ContextMenuStrip.Items.Add(T("Копировать все Hardware IDs", "Copy all hardware IDs"), null, (_, _) => _details.CopyHardware());
         _list.ContextMenuStrip.Items.Add(T("Копировать поисковую ссылку", "Copy search link"), null, (_, _) => _details.CopyLink());
         _list.ContextMenuStrip.Opening += (_, e) => e.Cancel = _list.SelectedDevice is null;
         UiTheme.Apply(_list.ContextMenuStrip);
@@ -113,19 +123,22 @@ internal sealed class MainForm : Form
         {
             Dock = DockStyle.Fill,
             Width = 900,
-            SplitterDistance = 342,
+            SplitterDistance = 288,
             SplitterWidth = 8,
             Panel1MinSize = 152,
             Panel2MinSize = 236,
             Margin = Padding.Empty
         };
-        _split.Panel1.Controls.Add(_list);
+        _split.Panel1.Controls.Add(Ui.Field(_list));
         _split.Panel2.Controls.Add(_detailScroll);
 
         var statusBar = new StatusStrip { Dock = DockStyle.Fill, SizingGrip = true, ShowItemToolTips = true, Margin = Padding.Empty };
         statusBar.Items.AddRange([_status, _notice, _visible]);
-        var content = Ui.Stack(16);
-        content.Add(Header(tools));
+        var content = Ui.Stack(12);
+        var headerRow = new RowStyle(SizeType.Absolute, 72);
+        content.RowCount++;
+        content.RowStyles.Add(headerRow);
+        content.Controls.Add(Header(tools, headerRow), 0, 0);
         content.Add(stats);
         content.Add(filters);
         content.Add(_split, SizeType.Percent, 100);
@@ -152,7 +165,7 @@ internal sealed class MainForm : Form
         {
             _list.ResizeMetrics();
             _initialSize = Size;
-            var splitter = (int)(_split.ClientSize.Width * .37);
+            var splitter = (int)(_split.ClientSize.Width * .32);
             var maximum = _split.ClientSize.Width - _split.Panel2MinSize - _split.SplitterWidth;
             if (maximum >= _split.Panel1MinSize)
                 _split.SplitterDistance = Math.Clamp(splitter, _split.Panel1MinSize, maximum);
@@ -171,11 +184,12 @@ internal sealed class MainForm : Form
         Size = new(Math.Min(Width, area.Width), Math.Min(Height, area.Height));
     }
 
-    private Control Header(FlowLayoutPanel tools)
+    private Control Header(FlowLayoutPanel tools, RowStyle headerRow)
     {
         var header = new TableLayoutPanel
         {
             AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
             Dock = DockStyle.Fill,
             ColumnCount = 2,
             Margin = new(0, 0, 0, 12),
@@ -186,7 +200,7 @@ internal sealed class MainForm : Form
         header.Controls.Add(new PictureBox
         {
             Image = _logo,
-            Size = new(48, 48),
+            Size = new(42, 42),
             SizeMode = PictureBoxSizeMode.Zoom,
             Margin = new(0, 4, 12, 0),
             Anchor = AnchorStyles.Top | AnchorStyles.Left,
@@ -194,12 +208,22 @@ internal sealed class MainForm : Form
         }, 0, 0);
         var text = Ui.Stack();
         text.AutoSize = true;
-        var line = Ui.Row(wrap: true);
+        text.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+        var line = new TableLayoutPanel
+        {
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            Dock = DockStyle.Fill,
+            Margin = Padding.Empty,
+            ColumnCount = 3,
+            ColumnStyles = { new(SizeType.AutoSize), new(SizeType.AutoSize), new(SizeType.Percent, 100) }
+        };
         var title = Ui.Label("DriverScout", Ui.TextStyle.Title);
         title.Margin = new(0, 0, 8, 0);
         var version = Ui.Label(Program.Version, Ui.TextStyle.Muted);
         version.Margin = new(0, 0, 0, 0);
-        line.Controls.AddRange([title, version]);
+        line.Controls.Add(title, 0, 0);
+        line.Controls.Add(version, 1, 0);
         text.Add(line);
         var system = string.Join("  ·  ", new[] { _computer.Windows, _computer.Architecture,
             _computer.Manufacturer, _computer.Model }.Where(value => !string.IsNullOrWhiteSpace(value)));
@@ -207,24 +231,13 @@ internal sealed class MainForm : Form
         Ui.Wrap(systemLabel, header, 64);
         text.Add(systemLabel);
         header.Controls.Add(text, 1, 0);
-        var first = new RowStyle(SizeType.Absolute);
-        var second = new RowStyle(SizeType.Absolute);
-        var band = new TableLayoutPanel
-        {
-            AutoSize = true,
-            Dock = DockStyle.Fill,
-            ColumnCount = 2,
-            RowCount = 2,
-            Margin = Padding.Empty,
-            ColumnStyles = { new(SizeType.Percent, 42), new(SizeType.Percent, 58) },
-            RowStyles = { first, second }
-        };
+        var band = Ui.Row(wrap: true);
+        header.AutoSize = false;
+        header.Dock = DockStyle.None;
         tools.AutoSize = false;
-        band.Controls.Add(header, 0, 0);
-        band.Controls.Add(tools, 0, 1);
-        band.SetColumnSpan(header, 2);
-        band.SetColumnSpan(tools, 2);
-        var wasWide = false;
+        tools.Dock = DockStyle.None;
+        band.Controls.AddRange([header, tools]);
+        var logo = header.GetControlFromPosition(0, 0)!;
         var arranging = false;
         void Arrange()
         {
@@ -234,28 +247,31 @@ internal sealed class MainForm : Form
             arranging = true;
             try
             {
-                var wide = width >= Ui.Dip(band, 1050);
-                if (wide != wasWide)
+                var buttons = tools.Controls.Cast<Control>().Select(button =>
                 {
-                    wasWide = wide;
-                    band.SuspendLayout();
-                    band.SetColumnSpan(header, wide ? 1 : 2);
-                    band.SetColumnSpan(tools, 1);
-                    band.SetCellPosition(tools, wide ? new(1, 0) : new(0, 1));
-                    if (!wide)
-                        band.SetColumnSpan(tools, 2);
-                    band.ResumeLayout(false);
+                    var preferred = button.GetPreferredSize(Size.Empty);
+                    return new Size(preferred.Width + button.Margin.Horizontal, preferred.Height + button.Margin.Vertical);
+                }).ToArray();
+                var toolbarWidth = buttons.Sum(button => button.Width) + Ui.Dip(band, 8);
+                var wide = width >= toolbarWidth + Ui.Dip(band, 400);
+                var headWidth = wide ? width - toolbarWidth - Ui.Dip(band, 8) : width;
+                var toolWidth = wide ? toolbarWidth : width;
+                var available = Math.Max(1, headWidth - logo.Width - logo.Margin.Horizontal);
+                var subtitleHeight = TextRenderer.MeasureText(systemLabel.Text, systemLabel.Font,
+                    new Size(available, int.MaxValue), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height;
+                var titleHeight = Math.Max(title.PreferredHeight + title.Margin.Vertical, version.PreferredHeight + version.Margin.Vertical);
+                var headHeight = Math.Max(logo.Height + logo.Margin.Vertical, titleHeight + subtitleHeight + systemLabel.Margin.Vertical);
+                var toolHeight = wide ? buttons.Max(button => button.Height) : tools.GetPreferredSize(new Size(toolWidth, 0)).Height;
+                header.Size = new(headWidth, headHeight);
+                tools.Size = new(toolWidth, toolHeight);
+                var brandRow = headHeight + header.Margin.Vertical;
+                var height = wide ? Math.Max(brandRow, toolHeight) : brandRow + toolHeight;
+                if (headerRow.Height != height)
+                {
+                    headerRow.Height = height;
+                    if (band.IsHandleCreated)
+                        band.BeginInvoke(() => band.Parent?.PerformLayout());
                 }
-                var headWidth = wide ? width * 42 / 100 : width;
-                var toolWidth = wide ? width - headWidth : width;
-                var headHeight = header.GetPreferredSize(new Size(headWidth, 0)).Height + header.Margin.Vertical;
-                var toolHeight = tools.GetPreferredSize(new Size(toolWidth, 0)).Height + tools.Margin.Vertical;
-                var firstHeight = wide ? Math.Max(headHeight, toolHeight) : headHeight;
-                var secondHeight = wide ? 0 : toolHeight;
-                if (first.Height != firstHeight)
-                    first.Height = firstHeight;
-                if (second.Height != secondHeight)
-                    second.Height = secondHeight;
             }
             finally
             {
@@ -263,6 +279,7 @@ internal sealed class MainForm : Form
             }
         }
         band.ClientSizeChanged += (_, _) => Arrange();
+        band.DpiChangedAfterParent += (_, _) => Arrange();
         band.Layout += (_, _) => Arrange();
         return band;
     }
@@ -563,6 +580,7 @@ internal sealed class MainForm : Form
         {
             _closing.Dispose();
             _list.ContextMenuStrip?.Dispose();
+            _additional.Dispose();
             _logo?.Dispose();
             Icon?.Dispose();
         }

@@ -4,6 +4,18 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ## [Unreleased]
 
+## [0.1.2]
+
+### Added
+
+- Local troubleshooting hints for Device Manager codes 10, 22, 28, 43 and 52 and USB descriptor failures.
+
+### Changed
+
+- Combined ID selection, copying and provider links in one compact panel above technical details.
+- Narrowed the default device pane, moved About into More actions and fit the toolbar to its available width.
+- Unified selection colors and improved status-bar contrast while using system colors in High Contrast.
+
 ## [0.1.1]
 
 ### Changed
@@ -30,6 +42,7 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 - Instance IDs are excluded from reports by default.
 - Search links require explicit user action and use HTTPS. Exports escape HTML and guard CSV text against spreadsheet formulas.
 
-[Unreleased]: https://github.com/Lanakod/DriverScout/compare/v0.1.0...master
+[Unreleased]: https://github.com/Lanakod/DriverScout/compare/v0.1.1...master
+[0.1.2]: https://github.com/Lanakod/DriverScout/compare/v0.1.1...master
 [0.1.1]: https://github.com/Lanakod/DriverScout/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/Lanakod/DriverScout/releases/tag/v0.1.0

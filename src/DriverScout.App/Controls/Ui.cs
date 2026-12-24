@@ -23,15 +23,16 @@ internal static class Ui
 
     internal static Font IdFont => Monospace.Value;
 
-    internal static Button Button(string text, Action action, Glyph? glyph = null, ButtonStyle style = ButtonStyle.Standard)
+    internal static Button Button(string text, Action action, Glyph? glyph = null,
+        ButtonStyle style = ButtonStyle.Standard, bool compact = false)
     {
         var button = new Button
         {
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             Text = text,
-            Padding = new(8, 4, 8, 4),
-            Margin = new(0, 0, 8, 8),
+            Padding = compact ? new(6, 2, 6, 2) : new(8, 4, 8, 4),
+            Margin = compact ? new(0, 0, 6, 4) : new(0, 0, 8, 8),
             TextImageRelation = TextImageRelation.ImageBeforeText,
             AccessibleName = text
         };
@@ -106,6 +107,15 @@ internal static class Ui
         Margin = new(0, 0, 0, 8)
     };
 
+    internal static Surface Field(Control control, int padding = 1)
+    {
+        var frame = Card(padding);
+        frame.Dock = DockStyle.Fill;
+        frame.Margin = new(0, 0, 0, 4);
+        frame.Add(control);
+        return frame;
+    }
+
     internal static Panel Scroll(Control content) => new()
     {
         Dock = DockStyle.Fill,
@@ -156,13 +166,23 @@ internal static class Ui
         dialog.SystemColorsChanged += (_, _) => UiTheme.Apply(dialog);
     }
 
-    internal static ComboBox Combo(string accessibleName) => new()
+    internal static ComboBox Combo(string accessibleName)
     {
-        DropDownStyle = ComboBoxStyle.DropDownList,
-        AccessibleName = accessibleName,
-        Anchor = AnchorStyles.Left | AnchorStyles.Right,
-        Margin = new(0, 0, 8, 8)
-    };
+        var combo = new ComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            DrawMode = DrawMode.OwnerDrawFixed,
+            AccessibleName = accessibleName,
+            Anchor = AnchorStyles.Left | AnchorStyles.Right,
+            Margin = new(0, 0, 8, 4)
+        };
+        void UpdateHeight() => combo.ItemHeight = combo.Font.Height + Dip(combo, 4);
+        combo.HandleCreated += (_, _) => UpdateHeight();
+        combo.DpiChangedAfterParent += (_, _) => UpdateHeight();
+        combo.FontChanged += (_, _) => UpdateHeight();
+        combo.DrawItem += (_, e) => UiTheme.DrawChoice(e, e.Index >= 0 ? combo.GetItemText(combo.Items[e.Index]) ?? "" : "");
+        return combo;
+    }
 
     internal static void Choices<T>(ComboBox combo, IEnumerable<T> items, Func<T, string> display, T? selected)
     {
@@ -204,22 +224,6 @@ internal static class Ui
             ComboBox { DropDownStyle: not ComboBoxStyle.DropDownList, SelectionLength: > 0 } => true,
             _ => control.Controls.Cast<Control>().Any(HasTextSelection)
         };
-    }
-
-    internal static void SetListItems(ListBox list, string[] items)
-    {
-        list.BeginUpdate();
-        try
-        {
-            list.Items.Clear();
-            list.Items.AddRange(items);
-            list.HorizontalExtent = items.Length == 0 ? 0 :
-                items.Max(item => TextRenderer.MeasureText(item, list.Font).Width) + Dip(list, 8);
-        }
-        finally
-        {
-            list.EndUpdate();
-        }
     }
 
     internal static void Open(IWin32Window owner, string url, Labels labels)
