@@ -119,5 +119,6 @@ public sealed class ProvidersAndReportsTests
 
     private static string Render(ReportFormat format, bool instance = false, SearchProvider[]? providers = null) =>
         Reports.Render(format, Computer, [Device, Device with { Status = new(13, 1024, 28) }],
-            providers ?? SearchProvider.BuiltIn, new Labels("en"), instance);
+            providers ?? SearchProvider.BuiltIn, new Labels("en"), instance,
+            new(IncludeCustomProviders: providers is not null));
 }

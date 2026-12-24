@@ -1,14 +1,14 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net10.0-windows</TargetFramework>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.0.1" />
     <PackageReference Include="xunit" Version="2.9.3" />
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" PrivateAssets="all" />
-    <ProjectReference Include="../../src/DriverScout.Core/DriverScout.Core.csproj" />
+    <ProjectReference Include="../../src/DriverScout.Cli/DriverScout.Cli.csproj" />
     <Using Include="Xunit" />
     <Compile Include="../../src/DriverScout.App/Controls/SearchChoices.cs" Link="SearchChoices.cs" />
-    <None Update="fixtures/devices.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="fixtures/*.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

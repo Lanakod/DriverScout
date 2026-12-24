@@ -2,11 +2,11 @@ using System.ComponentModel;
 using System.Runtime.InteropServices;
 using DriverScout.Core;
 using Microsoft.Win32;
-using static DriverScout.App.SetupApi;
+using static DriverScout.Windows.SetupApi;
 
-namespace DriverScout.App;
+namespace DriverScout.Windows;
 
-internal static unsafe class WindowsDevices
+public static unsafe class WindowsDevices
 {
     private const uint StringProperty = 0x12;
     private const uint StringListProperty = 0x2012;
@@ -43,7 +43,7 @@ internal static unsafe class WindowsDevices
             {
                 var (state, code, bytes) = Read(read, expectedType);
                 if (state != PropertyReadState.Success)
-                    issues.Add(new(name, state, code));
+                    issues.Add(new(name, state, code == 0 ? null : code));
                 return bytes;
             }
 
@@ -54,8 +54,10 @@ internal static unsafe class WindowsDevices
             string DeviceText(string name, uint property) =>
                 DeviceStrings.ReadString(Property(name, new(DeviceProperties, property), StringProperty));
 
-            string DriverText(string name, uint property) =>
-                DeviceStrings.ReadString(Property(name, new(DriverProperties, property), StringProperty));
+            static string? OptionalString(byte[] data) => data.Length == 0 ? null : DeviceStrings.ReadString(data);
+
+            string? DriverText(string name, uint property) =>
+                OptionalString(Property(name, new(DriverProperties, property), StringProperty));
 
             // DEVPKEY_Device properties distinguish ERROR_NOT_FOUND from API failures.
             var friendlyName = DeviceText("Friendly name", 14);
@@ -64,7 +66,7 @@ internal static unsafe class WindowsDevices
             var deviceClass = DeviceText("Class", 9);
             var hardware = DeviceStrings.ReadMultiString(Property("Hardware IDs", new(DeviceProperties, 3), StringListProperty));
             var compatible = DeviceStrings.ReadMultiString(Property("Compatible IDs", new(DeviceProperties, 4), StringListProperty));
-            var key = DeviceText("Driver key", 11);
+            var key = OptionalString(Property("Driver key", new(DeviceProperties, 11), StringProperty));
             var provider = DriverText("Driver provider", 9);
             var version = DriverText("Driver version", 3);
             var inf = DriverText("Driver INF", 5);
@@ -81,7 +83,7 @@ internal static unsafe class WindowsDevices
             var result = CM_Get_DevNode_Status(out var flags, out var problem, info.Node, 0);
             var gone = result == NoSuchDevNode || issues.Any(issue => issue.State == PropertyReadState.DeviceGone);
             devices.Add(new Device(friendlyName, description, manufacturer, deviceClass, DeviceStrings.ReadString(instance),
-                hardware, compatible, new(result, flags, problem, gone), key, provider, version, inf)
+                hardware, compatible, new(result, result == 0 ? flags : null, problem, gone), key, provider, version, inf)
             {
                 PropertyIssues = issues.ToArray()
             });

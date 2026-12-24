@@ -4,9 +4,29 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ## [Unreleased]
 
-## [0.1.3]
+## [0.1.4]
 
-The comparison points to the development branch until `v0.1.3` is tagged.
+The comparison points to the development branch until `v0.1.4` is tagged.
+
+### Added
+
+- Open legacy and current JSON reports through the toolbar, Ctrl+O, drag-and-drop or a launch argument.
+- Compare local scans or two reports, retain a baseline in memory and export the changes.
+- Group matching hardware and queue selected devices for manual search.
+- Ship an x64 CLI for scanning, search URLs, report inspection and comparison.
+
+### Changed
+
+- JSON schema 3 preserves optional native and driver diagnostics, coverage, provenance and failed rescan metadata. The importer accepts unversioned reports and schema 2.
+- The sharing profile excludes instance identifiers, driver keys and custom search URLs unless explicitly selected.
+
+### Fixed
+
+- Unknown device status has a count and a direct filter action. A failed rescan leaves the previous snapshot visible with its timestamp and failure reason.
+- Component support checks subsequent hardware IDs and distinguishes driver catalogs, support pages and manufacturer contacts.
+- Imported matches remain uncertain even when Instance IDs match.
+
+## [0.1.3]
 
 ### Added
 
@@ -58,8 +78,9 @@ The comparison points to the development branch until `v0.1.3` is tagged.
 - Instance IDs are excluded from reports by default.
 - Search links require explicit user action and use HTTPS. Exports escape HTML and guard CSV text against spreadsheet formulas.
 
-[Unreleased]: https://github.com/Lanakod/DriverScout/compare/v0.1.2...master
-[0.1.3]: https://github.com/Lanakod/DriverScout/compare/v0.1.2...feat/smart-hardware-identification
+[Unreleased]: https://github.com/Lanakod/DriverScout/compare/v0.1.3...master
+[0.1.4]: https://github.com/Lanakod/DriverScout/compare/v0.1.3...feat/remote-diagnostics
+[0.1.3]: https://github.com/Lanakod/DriverScout/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/Lanakod/DriverScout/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/Lanakod/DriverScout/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/Lanakod/DriverScout/releases/tag/v0.1.0

@@ -31,6 +31,10 @@ DriverScout helps IT support staff find suitable drivers for problem devices. It
 
 ![The About dialog with developer and build details](assets/screenshot-about.png)
 
+![Imported hardware report and remote search target](assets/screenshot-remote.png)
+
+![Comparison between two diagnostic snapshots](assets/screenshot-comparison.png)
+
 ## Features
 
 - Automatic scans of present devices, a dedicated Code 28 category and problem filters.
@@ -39,6 +43,7 @@ DriverScout helps IT support staff find suitable drivers for problem devices. It
 - Embedded PCI and USB ID databases identify vendors, devices and exact PCI subsystem matches offline. A database match is a clue to the model. Official component and computer support links are shown separately when available.
 - Statistics cards switch filters. Select a hardware or compatible ID, copy it and open a search provider from one panel.
 - Local hints suggest what to check for common error codes and USB descriptor failures. [Device Manager error codes](https://support.microsoft.com/en-us/windows/hardware/drivers/error-codes-in-device-manager-in-windows).
+- Import diagnostic reports, compare snapshots and queue several devices for manual search.
 - Multi-ID manual lookup, clipboard and export. Russian and English interface, system, light and dark themes.
 
 ## Use cases
@@ -57,7 +62,8 @@ Files in the [latest published release](https://github.com/Lanakod/DriverScout/r
 
 - **DriverScout-x64.exe** — self-contained Portable build.
 - **DriverScout-x64-Lite.exe** — compact build using the installed .NET Desktop Runtime.
-- **SHA256SUMS.txt** — checksums. Compare them with `Get-FileHash -Algorithm SHA256 .\DriverScout-x64*.exe`.
+- **DriverScout-cli-x64.exe** — self-contained command-line diagnostics.
+- **SHA256SUMS.txt** — checksums. Compare them with `Get-FileHash -Algorithm SHA256 .\DriverScout*.exe`.
 
 ## Quick start
 
@@ -75,9 +81,25 @@ Google, Yandex, DuckDuckGo, Bing, Driver.ru (third-party catalog) and Microsoft 
 
 Scanning, filtering, configuration, link generation and export work offline. Opening search pages requires an internet connection.
 
+## Remote diagnostics
+
+On the target computer, export an **All devices** JSON report. Copy it to the administrator's computer and open it with Ctrl+O or drop it onto DriverScout. Pass its path at launch with `DriverScout-x64.exe --open report.json` to skip the initial scan. DriverScout uses the hardware and Windows metadata from the file. The report lists records captured at scan time.
+
+Use **Compare** in More actions after rescanning locally, or choose **Compare two reports**. Device Instance IDs help pair rows. Imported matches remain uncertain. Enable **Group identical devices** or **Multiple selection** in the same menu. **Bulk actions** copies IDs and provider links, exports selected devices to HTML, and opens a manual queue with a processed mark.
+
+## Automation
+
+    .\DriverScout-cli-x64.exe scan --all --format json --output before.json
+    .\DriverScout-cli-x64.exe scan --all --format json --output after.json
+    .\DriverScout-cli-x64.exe compare --before before.json --after after.json
+    .\DriverScout-cli-x64.exe scan --missing --format json --fail-on-missing
+    $missingDriver = $LASTEXITCODE -eq 6
+
+[CLI reference](docs/CLI.md) · [JSON compatibility](docs/REPORTS.md)
+
 ## Export
 
-TXT, CSV, JSON (schema 2) and standalone HTML include scan metadata and identification details. Choose missing drivers, devices requiring attention (default), all problems, the current filter or all devices. HTML groups search links by query and labels official support sources. Device Instance IDs are included only when selected explicitly.
+TXT, CSV, JSON (schema 3) and standalone HTML include scan metadata and identification details. Choose missing drivers, devices requiring attention (default), all problems, the current filter or all devices. HTML groups search links by query and labels official support sources. Device Instance IDs are included only when selected explicitly.
 
 ## Security and privacy
 

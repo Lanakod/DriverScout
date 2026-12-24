@@ -6,6 +6,7 @@ internal sealed class DeviceGrid : DataGridView
 {
     private readonly Labels _labels;
     private readonly Dictionary<Glyph, Bitmap> _icons = [];
+    private readonly HashSet<Device> _expanded = new(ReferenceEqualityComparer.Instance);
 
     internal DeviceGrid(Labels labels)
     {
@@ -51,7 +52,7 @@ internal sealed class DeviceGrid : DataGridView
             column.SortMode = DataGridViewColumnSortMode.NotSortable;
         CellFormatting += (_, e) =>
         {
-            if (e.RowIndex >= 0 && e.ColumnIndex == 3 && Rows[e.RowIndex].Tag is Device device)
+            if (e.RowIndex >= 0 && e.ColumnIndex == 3 && RowDevice(Rows[e.RowIndex]) is { } device)
             {
                 var color = UiTheme.Status(device.Status.State);
                 e.CellStyle!.ForeColor = color;
@@ -68,7 +69,24 @@ internal sealed class DeviceGrid : DataGridView
     }
 
     private string T(string ru, string en) => _labels.T(ru, en);
-    internal Device? SelectedDevice => CurrentRow?.Tag as Device;
+    internal Device? SelectedDevice => RowDevice(CurrentRow);
+    internal bool CanToggleGroup => CurrentRow?.Tag is DeviceGroup;
+    internal IReadOnlyList<Device> SelectedDevices => SelectedRows.Cast<DataGridViewRow>().OrderBy(row => row.Index)
+        .SelectMany(row => row.Tag is DeviceGroup group ? group.Devices : row.Tag is Device device ? [device] : [])
+        .Distinct<Device>(ReferenceEqualityComparer.Instance).ToArray();
+
+    private static Device? RowDevice(DataGridViewRow? row) =>
+        row?.Tag is DeviceGroup group ? group.Devices[0] : row?.Tag as Device;
+
+    internal void ClearExpanded() => _expanded.Clear();
+
+    internal void ToggleGroup()
+    {
+        if (CurrentRow?.Tag is DeviceGroup group && !_expanded.Remove(group.Devices[0]))
+            _expanded.Add(group.Devices[0]);
+    }
+
+    internal void SelectAllRows() => SelectAll();
     internal string DeviceName(Device device) => string.IsNullOrWhiteSpace(device.Name)
         ? T("Неизвестное устройство", "Unknown device") : device.Name;
 
@@ -85,7 +103,7 @@ internal sealed class DeviceGrid : DataGridView
         ClearIcons();
         foreach (DataGridViewRow row in Rows)
         {
-            if (row.Tag is Device device)
+            if (RowDevice(row) is { } device)
                 row.Cells[0].Value = IconFor(device);
         }
     }
@@ -101,27 +119,64 @@ internal sealed class DeviceGrid : DataGridView
         return icon;
     }
 
-    internal void SetDevices(IEnumerable<Device> devices, string? selectedInstance)
+    internal void SetDevices(IEnumerable<Device> devices, string? selectedInstance, bool grouped, HashSet<Device> processed)
     {
         SuspendLayout();
         try
         {
+            var previous = CurrentRow?.Tag;
+            var selected = MultiSelect ? new HashSet<Device>(SelectedDevices, ReferenceEqualityComparer.Instance) : [];
             Rows.Clear();
             int? select = null;
-            foreach (var device in devices)
+            var groups = grouped ? DeviceGroups.Create(devices) : devices.Select(device => new DeviceGroup("", [device]));
+            foreach (var group in groups)
             {
-                var index = Rows.Add(IconFor(device), DeviceName(device), device.Status.ProblemCode?.ToString() ?? "—",
-                    "● " + _labels.State(device.Status.State));
-                var row = Rows[index];
-                row.Tag = device;
-                row.Cells[0].ToolTipText = device.Class;
-                row.Cells[1].ToolTipText = DeviceName(device);
-                row.Cells[3].ToolTipText = _labels.Problem(device.Status);
-                if (device.InstanceId.Length > 0 && device.InstanceId.Equals(selectedInstance, StringComparison.OrdinalIgnoreCase))
-                    select = index;
+                if (group.Devices.Count == 1)
+                {
+                    Add(group.Devices[0], null, "");
+                    continue;
+                }
+
+                var first = group.Devices[0];
+                var expanded = _expanded.Contains(first);
+                Add(first, group, expanded ? "▾ " : "▸ ");
+                if (expanded)
+                    foreach (var device in group.Devices)
+                        Add(device, null, "    ");
             }
             if (Rows.Count > 0)
+            {
                 CurrentCell = Rows[select ?? 0].Cells[1];
+                if (MultiSelect && selected.Count > 0)
+                {
+                    ClearSelection();
+                    foreach (DataGridViewRow row in Rows)
+                        row.Selected = row.Tag is DeviceGroup group ? group.Devices.Any(selected.Contains) :
+                            RowDevice(row) is { } device && selected.Contains(device);
+                }
+            }
+
+            void Add(Device device, DeviceGroup? group, string prefix)
+            {
+                var name = DeviceName(device);
+                var title = group is null ? name : $"×{group.Devices.Count} {name} · {group.Identifier}";
+                var code = device.Status.ProblemCode?.ToString() ?? "—";
+                var complete = group?.Devices.All(processed.Contains) ?? processed.Contains(device);
+                var status = "● " + _labels.State(device.Status.State);
+                if (complete)
+                    status += " · " + T("Обработано", "Processed");
+                var index = Rows.Add(IconFor(device), prefix + title, code, status);
+                var row = Rows[index];
+                row.Tag = (object?)group ?? device;
+                row.Cells[0].ToolTipText = device.Class;
+                row.Cells[1].ToolTipText = group is null ? name : title + "\n" + T("Enter раскрывает группу", "Press Enter to expand");
+                row.Cells[3].ToolTipText = complete ? status : _labels.Problem(device.Status);
+                if (ReferenceEquals(device, previous) ||
+                    (group is not null && previous is DeviceGroup old && ReferenceEquals(device, old.Devices[0])) ||
+                    (select is null && device.InstanceId.Length > 0 &&
+                        device.InstanceId.Equals(selectedInstance, StringComparison.OrdinalIgnoreCase)))
+                    select = index;
+            }
         }
         finally
         {
@@ -147,7 +202,7 @@ internal sealed class DeviceGrid : DataGridView
 internal sealed class StatCard : Button
 {
     private static readonly Lazy<Font> CountFont = new(() => new("Segoe UI", 15, FontStyle.Bold));
-    private readonly string _caption;
+    private string _caption;
     private readonly DeviceState? _state;
     private int _count;
 
@@ -161,6 +216,11 @@ internal sealed class StatCard : Button
         AccessibleName = caption;
         UiTheme.Style(this, Ui.ButtonStyle.Standard);
         Click += (_, _) => select();
+    }
+
+    internal void SetCaption(string caption)
+    {
+        _caption = AccessibleName = caption;
     }
 
     internal void UpdateCount(int count, bool active)

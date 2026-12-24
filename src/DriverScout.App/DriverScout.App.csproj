@@ -17,10 +17,9 @@
     <EnableCompressionInSingleFile Condition="'$(SelfContained)' == 'true'">true</EnableCompressionInSingleFile>
     <PublishTrimmed>false</PublishTrimmed>
     <PublishAot>false</PublishAot>
-    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../DriverScout.Core/DriverScout.Core.csproj" />
+    <ProjectReference Include="../DriverScout.Windows/DriverScout.Windows.csproj" />
     <EmbeddedResource Include="../../THIRD_PARTY_NOTICES.md" LogicalName="DriverScout.DataNotices" />
     <AssemblyMetadata Include="Author" Value="$(Authors)" />
     <AssemblyMetadata Include="DriverScout.Edition" Value="Portable" Condition="'$(SelfContained)' == 'true'" />

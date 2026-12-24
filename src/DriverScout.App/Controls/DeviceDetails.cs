@@ -5,12 +5,13 @@ namespace DriverScout.App;
 internal sealed class DeviceDetails : TableLayoutPanel
 {
     private readonly Labels _labels;
-    private readonly ComputerInfo _computer;
+    private ComputerInfo _computer;
     private readonly Action<string> _message;
     private readonly Ui.Surface _empty = Ui.Card(16);
     private readonly Ui.Surface _summary = Ui.Card(10);
     private readonly Ui.Surface _searchCard = Ui.Card(10);
     private readonly Ui.Surface _technical = Ui.Card(8);
+    private readonly Button _showUnknown;
     private readonly Label _emptyText = Ui.Label("", Ui.TextStyle.Heading);
     private readonly Label _name = Ui.Label("", Ui.TextStyle.Heading);
     private readonly Label _problem = Ui.Label("");
@@ -29,7 +30,7 @@ internal sealed class DeviceDetails : TableLayoutPanel
     private bool _expanded;
     private Device? _device;
 
-    internal DeviceDetails(Labels labels, ComputerInfo computer, Action<string> message)
+    internal DeviceDetails(Labels labels, ComputerInfo computer, Action<string> message, Action showUnknown)
     {
         _labels = labels;
         _computer = computer;
@@ -43,6 +44,10 @@ internal sealed class DeviceDetails : TableLayoutPanel
         Padding = new(0, 0, 4, 0);
         _empty.Add(_emptyText);
         Ui.Wrap(_emptyText, _empty);
+        _showUnknown = Ui.Button(T("Показать устройства с неизвестным статусом", "Show devices with unavailable status"),
+            showUnknown, compact: true);
+        _showUnknown.Anchor = AnchorStyles.Left;
+        _empty.Add(_showUnknown);
 
         var header = new TableLayoutPanel
         {
@@ -140,7 +145,13 @@ internal sealed class DeviceDetails : TableLayoutPanel
 
     internal void SetProviders(Settings settings) => _search.SetProviders(settings);
 
-    internal void SetDevice(Device? device, string empty, IdKind preferred)
+    internal void SetComputer(ComputerInfo computer)
+    {
+        _computer = computer;
+        _search.SetComputer(computer);
+    }
+
+    internal void SetDevice(Device? device, string empty, IdKind preferred, bool showUnknown = false)
     {
         var keepSearch = !string.IsNullOrEmpty(device?.InstanceId) &&
             device.InstanceId.Equals(_device?.InstanceId, StringComparison.OrdinalIgnoreCase);
@@ -154,6 +165,7 @@ internal sealed class DeviceDetails : TableLayoutPanel
             if (device is null)
             {
                 _emptyText.Text = empty;
+                _showUnknown.Visible = showUnknown;
                 _search.SetIds([], [], null, preferred);
                 return;
             }
@@ -172,8 +184,8 @@ internal sealed class DeviceDetails : TableLayoutPanel
                 !_description.Text.Equals(device.Name.Trim(), StringComparison.OrdinalIgnoreCase);
 
             var status = device.Status;
-            _techValues[0].Text = Available(status.Result == 0 ? $"0x{status.Flags:X8}" : null);
-            _techValues[1].Text = $"0x{status.Result:X8}";
+            _techValues[0].Text = Available(status.Flags is { } flags ? $"0x{flags:X8}" : null);
+            _techValues[1].Text = Available(status.Result is { } result ? $"0x{result:X8}" : null);
             _techValues[2].Text = Available(device.InstanceId);
             _techValues[3].Text = Available(device.DriverKey);
             _techValues[4].Text = Available(device.DriverProvider);
@@ -205,9 +217,7 @@ internal sealed class DeviceDetails : TableLayoutPanel
         Ui.DisposeChildren(_support);
         foreach (var site in OfficialSupport.Find(device, _computer))
         {
-            var label = site.Scope == SupportScope.Computer ? T("Поддержка OEM", "OEM support") :
-                T("Поддержка компонента", "Component support");
-            _support.Controls.Add(Ui.Button($"{label} · {site.Name}", () => Ui.Open(this, site.Url, _labels),
+            _support.Controls.Add(Ui.Button(_labels.Support(site), () => Ui.Open(this, site.Url, _labels),
                 Glyph.Shield, compact: true));
         }
         _support.Visible = _support.Controls.Count > 0;
@@ -215,7 +225,7 @@ internal sealed class DeviceDetails : TableLayoutPanel
 
     private string PropertyIssues(Device device)
     {
-        return string.Join(Environment.NewLine, device.PropertyIssues.Select(issue =>
+        return string.Join(Environment.NewLine, (device.PropertyIssues ?? []).Select(issue =>
         {
             var state = issue.State switch
             {
@@ -225,7 +235,7 @@ internal sealed class DeviceDetails : TableLayoutPanel
                 PropertyReadState.InvalidData => T("неверные данные свойства", "invalid property data"),
                 _ => T("ошибка Windows API", "Windows API error")
             };
-            return $"{issue.Property}: {state}" + (issue.Error != 0 ? $" (0x{issue.Error:X8})" : "");
+            return $"{issue.Property}: {state}" + (issue.Error is { } error ? $" (0x{error:X8})" : "");
         }));
     }
 
@@ -235,8 +245,8 @@ internal sealed class DeviceDetails : TableLayoutPanel
             return;
         var status = device.Status;
         var text = string.Join(Environment.NewLine, new[] {
-            $"DriverScout {Program.Version}", device.Name, _problem.Text, $"CONFIGRET 0x{status.Result:X8}",
-            status.Result == 0 ? $"DN Status 0x{status.Flags:X8}" : "", _identitySource.Text,
+            $"DriverScout {Program.Version}", device.Name, _problem.Text, status.Result is { } result ? $"CONFIGRET 0x{result:X8}" : "",
+            status.Flags is { } flags ? $"DN Status 0x{flags:X8}" : "", _identitySource.Text,
             string.Join(Environment.NewLine, device.HardwareIds), string.Join(Environment.NewLine, device.CompatibleIds),
             device.DriverProvider, device.DriverVersion, device.DriverInf, PropertyIssues(device)
         }.Where(s => !string.IsNullOrWhiteSpace(s)));

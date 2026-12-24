@@ -26,14 +26,16 @@ jobs:
       - name: Format, build and test
         shell: pwsh
         run: ./scripts/test.ps1
-      - name: Verify standalone publish
+      - name: Verify Windows executables
         shell: pwsh
-        run: ./scripts/publish.ps1 -PortableOnly
+        run: ./scripts/publish.ps1
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: DriverScout-CI-win-x64
           path: |
             artifacts/win-x64/DriverScout-x64.exe
-            artifacts/win-x64/SHA256SUMS.portable.txt
+            artifacts/win-x64/DriverScout-x64-Lite.exe
+            artifacts/win-x64/DriverScout-cli-x64.exe
+            artifacts/win-x64/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 7

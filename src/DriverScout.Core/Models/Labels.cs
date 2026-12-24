@@ -14,7 +14,7 @@ public sealed class Labels(string? language)
         _ => T("Статус неизвестен", "Status unavailable")
     };
 
-    public string Problem(DeviceStatus status) => status.Disappeared
+    public string Problem(DeviceStatus status) => status.Disappeared == true
         ? T("Устройство исчезло при сканировании", "Device disappeared during the scan")
         : status.ProblemCode switch
         {
@@ -81,6 +81,18 @@ public sealed class Labels(string? language)
         IdKind.Computer => T("Модель компьютера", "Computer model"),
         _ => T("Название устройства", "Device name")
     };
+
+    public string Support(SupportSite site)
+    {
+        var scope = site.Scope == SupportScope.Computer ? T("Производитель ПК", "Computer OEM") : T("Производитель компонента", "Component vendor");
+        var kind = site.Kind switch
+        {
+            SupportPageKind.DriverCatalog => T("Каталог драйверов", "Driver catalog"),
+            SupportPageKind.Contact => T("Контакты", "Contact"),
+            _ => T("Поддержка", "Support")
+        };
+        return $"{kind} · {site.Name} ({scope})";
+    }
 
     public string Provider(SearchProvider provider) => provider.Category switch
     {

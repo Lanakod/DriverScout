@@ -34,6 +34,13 @@ public sealed class HardwareCatalog
     // Call once on the scan worker rather than when a row is rendered.
     public static HardwareCatalog Default => Embedded.Value;
 
+    public static Device[] Enrich(IEnumerable<Device> devices, CancellationToken cancellation = default) =>
+        devices.Select(device =>
+        {
+            cancellation.ThrowIfCancellationRequested();
+            return device with { Identification = Default.Identify(device.HardwareIds) };
+        }).ToArray();
+
     public HardwareIdentity? Identify(IEnumerable<string> identifiers)
     {
         HardwareIdentity? best = null;
