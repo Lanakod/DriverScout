@@ -1,12 +1,13 @@
 <Project>
   <PropertyGroup>
-    <VersionPrefix>0.1.2</VersionPrefix>
+    <VersionPrefix>0.1.3</VersionPrefix>
     <LangVersion>14</LangVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <DebugType>embedded</DebugType>
+    <Authors>Maxim Malakhov (Lanakod)</Authors>
     <Company>Lanakod</Company>
-    <Copyright>Copyright (c) 2026 Lanakod</Copyright>
+    <Copyright>Copyright © 2026 Lanakod</Copyright>
     <RepositoryUrl>https://github.com/Lanakod/DriverScout</RepositoryUrl>
     <PackageLicenseFile>LICENSE</PackageLicenseFile>
     <IsPackable>false</IsPackable>
