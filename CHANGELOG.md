@@ -17,7 +17,14 @@ The comparison points to the development branch until `v0.1.4` is tagged.
 
 ### Changed
 
-- JSON schema 3 preserves snapshot coverage and provenance when reports are re-exported. The importer accepts unversioned reports and schema 2.
+- JSON schema 3 preserves optional native and driver diagnostics, coverage, provenance and failed rescan metadata. The importer accepts unversioned reports and schema 2.
+- The sharing profile excludes instance identifiers, driver keys and custom search URLs unless explicitly selected.
+
+### Fixed
+
+- Unknown device status has a count and a direct filter action. A failed rescan leaves the previous snapshot visible with its timestamp and failure reason.
+- Component support checks subsequent hardware IDs and distinguishes driver catalogs, support pages and manufacturer contacts.
+- Imported matches remain uncertain even when Instance IDs match.
 
 ## [0.1.3]
 

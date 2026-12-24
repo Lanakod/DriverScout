@@ -85,7 +85,7 @@ Scanning, filtering, configuration, link generation and export work offline. Ope
 
 On the target computer, export an **All devices** JSON report. Copy it to the administrator's computer and open it with Ctrl+O or drop it onto DriverScout. Pass its path at launch with `DriverScout-x64.exe --open report.json` to skip the initial scan. DriverScout uses the hardware and Windows metadata from the file. The report lists records captured at scan time.
 
-Use **Compare** in More actions after rescanning locally, or choose **Compare two reports**. Opt in to Device Instance IDs only when needed to compare exact instances. Enable **Group identical devices** or **Multiple selection** in the same menu. **Bulk actions** copies IDs and provider links, exports selected devices to HTML, and opens a manual queue with a processed mark.
+Use **Compare** in More actions after rescanning locally, or choose **Compare two reports**. Device Instance IDs help pair rows. Imported matches remain uncertain. Enable **Group identical devices** or **Multiple selection** in the same menu. **Bulk actions** copies IDs and provider links, exports selected devices to HTML, and opens a manual queue with a processed mark.
 
 ## Automation
 

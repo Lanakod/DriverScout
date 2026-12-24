@@ -12,7 +12,7 @@ Run DriverScout-cli-x64.exe from PowerShell or Command Prompt on Windows x64. Th
 | `inspect --input FILE` | Metadata and counts for an existing report |
 | `compare --before FILE --after FILE` | Changes between two existing reports |
 
-Scan defaults to devices requiring attention. Use one of `--missing`, `--problems`, or `--all`. Formats are `txt`, `csv`, `json`, and `html`. Use `--output FILE` to write the result to a file, or `--output -` for standard output. Instance IDs require `--include-instance-ids`. Search defaults to TXT and supports JSON. Inspect and compare default to JSON and support TXT.
+Scan defaults to devices requiring attention. Use one of `--missing`, `--problems`, or `--all`. Formats are `txt`, `csv`, `json`, and `html`. Use `--output FILE` to write the result to a file, or `--output -` for standard output. Instance IDs and recognized serial-bearing identifiers require `--include-instance-ids`. Driver keys require `--include-driver-key`. Inspect shows stale snapshot information when recorded. Search defaults to TXT and supports JSON. Inspect and compare default to JSON and support TXT.
 
 On scan and search, `--os` accepts auto, win7, win8, win81, win10, win11, server and none. `--arch` accepts auto, x86, x64, arm64 and none. Choose google, yandex, duckduckgo, bing, catalog or driver-ru with `--provider`. Microsoft Update Catalog and Driver.ru receive the original ID. Other providers can include the target in the search query.
 
