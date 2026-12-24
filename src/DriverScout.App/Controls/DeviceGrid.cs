@@ -159,7 +159,7 @@ internal sealed class DeviceGrid : DataGridView
             void Add(Device device, DeviceGroup? group, string prefix)
             {
                 var name = DeviceName(device);
-                var title = group is null ? name : $"{name} ×{group.Devices.Count} · {group.Identifier}";
+                var title = group is null ? name : $"×{group.Devices.Count} {name} · {group.Identifier}";
                 var code = device.Status.ProblemCode?.ToString() ?? "—";
                 var complete = group?.Devices.All(processed.Contains) ?? processed.Contains(device);
                 var status = "● " + _labels.State(device.Status.State);
