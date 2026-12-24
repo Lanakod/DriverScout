@@ -27,15 +27,18 @@ try {
     $artifacts = Join-Path (Get-Location) 'artifacts/win-x64'
     $stage = Join-Path (Get-Location) ('artifacts/publish-' + [Guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Force $artifacts, $stage | Out-Null
-    $builds = @(@{ Name = 'DriverScout-x64.exe'; SelfContained = 'true' })
+    $gui = @{ Project = 'src/DriverScout.App'; Exe = 'DriverScout.exe'; Description = 'Portable Windows Hardware ID and Driver Search Utility' }
+    $builds = @(@{ Name = 'DriverScout-x64.exe'; SelfContained = 'true' } + $gui)
     if (-not $PortableOnly) {
-        $builds += @{ Name = 'DriverScout-x64-Lite.exe'; SelfContained = 'false' }
+        $builds += @{ Name = 'DriverScout-x64-Lite.exe'; SelfContained = 'false' } + $gui
+        $builds += @{ Name = 'DriverScout-cli-x64.exe'; SelfContained = 'true'; Project = 'src/DriverScout.Cli';
+            Exe = 'DriverScout-cli.exe'; Description = 'DriverScout Command-Line Diagnostics' }
     }
 
     try {
         $sums = foreach ($build in $builds) {
-            $output = Join-Path $stage $build.SelfContained
-            $arguments = @('publish', 'src/DriverScout.App', '-c', 'Release', '-r', 'win-x64',
+            $output = Join-Path $stage $build.Name
+            $arguments = @('publish', $build.Project, '-c', 'Release', '-r', 'win-x64',
                 '--self-contained', $build.SelfContained, '-o', $output, "-p:Version=$Version",
                 "-p:FileVersion=$fileVersion", "-p:InformationalVersion=$Version")
             if ($commit -cmatch '\A[0-9a-f]{40,64}\z') { $arguments += "-p:SourceRevisionId=$commit" }
@@ -43,22 +46,26 @@ try {
             if ($LASTEXITCODE) { throw "dotnet publish failed ($LASTEXITCODE)." }
 
             $files = @(Get-ChildItem -LiteralPath $output -Force)
-            if ($files.Count -ne 1 -or $files[0].Name -ne 'DriverScout.exe' -or $files[0].PSIsContainer) {
+            if ($files.Count -ne 1 -or $files[0].Name -ne $build.Exe -or $files[0].PSIsContainer) {
                 throw "Unexpected single-file publish output: $output"
             }
             $exe = $files[0]
             if ($exe.VersionInfo.FileVersion -ne $fileVersion -or $exe.VersionInfo.ProductVersion -ne $informational -or
                 $exe.VersionInfo.ProductName -ne 'DriverScout' -or $exe.VersionInfo.CompanyName -ne 'Lanakod' -or
-                $exe.VersionInfo.FileDescription -ne 'Portable Windows Hardware ID and Driver Search Utility') {
+                $exe.VersionInfo.FileDescription -ne $build.Description) {
                 throw "Invalid executable metadata: $($exe.FullName)"
             }
 
+            if ($build.Exe -eq 'DriverScout-cli.exe' -and (& $exe.FullName --version) -ne $Version) {
+                throw 'CLI version output does not match the requested version.'
+            }
+            if ($LASTEXITCODE) { throw 'CLI smoke check failed.' }
             $hash = (Get-FileHash -LiteralPath $exe.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
             "$hash  $($build.Name)"
         }
 
         foreach ($build in $builds) {
-            $source = Join-Path (Join-Path $stage $build.SelfContained) 'DriverScout.exe'
+            $source = Join-Path (Join-Path $stage $build.Name) $build.Exe
             Copy-Item -LiteralPath $source -Destination (Join-Path $artifacts $build.Name) -Force
         }
         $checksumName = if ($PortableOnly) { 'SHA256SUMS.portable.txt' } else { 'SHA256SUMS.txt' }

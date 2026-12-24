@@ -17,5 +17,7 @@ try {
     if ($LASTEXITCODE) { exit $LASTEXITCODE }
     dotnet test -c $Configuration --no-build
     if ($LASTEXITCODE) { exit $LASTEXITCODE }
+    dotnet "src/DriverScout.Cli/bin/$Configuration/net10.0-windows/DriverScout-cli.dll" --help | Out-Null
+    if ($LASTEXITCODE) { exit $LASTEXITCODE }
 }
 finally { Pop-Location }
