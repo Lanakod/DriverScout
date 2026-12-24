@@ -30,14 +30,16 @@ public static class ReportImport
 
     private sealed record DeviceRow(string Name, string Description, string Manufacturer, string Class, string InstanceId,
         string[] HardwareIds, string[] CompatibleIds, DeviceStatus Status, string? DriverKey, string? DriverProvider,
-        string? DriverVersion, string? DriverInf, PropertyIssue[]? PropertyIssues)
+        string? DriverVersion, string? DriverInf, PropertyIssue[]? PropertyIssues, WindowsDiagnostics? Diagnostics, InstallHistory? Installation)
     {
         internal Device ToDevice() =>
             new(Name, Description, Manufacturer, Class, InstanceId, HardwareIds, CompatibleIds,
                 Status, DriverKey, DriverProvider, DriverVersion, DriverInf)
             {
                 Identification = HardwareCatalog.Default.Identify(HardwareIds),
-                PropertyIssues = PropertyIssues
+                PropertyIssues = PropertyIssues,
+                Diagnostics = Diagnostics,
+                Installation = Installation
             };
     }
 
@@ -183,7 +185,66 @@ public static class ReportImport
             version == 3 ? NullableText(row, "driverProvider") : null,
             version == 3 ? NullableText(row, "driverVersion") : null,
             version == 3 ? NullableText(row, "driverInf") : null,
-            version == 3 ? ReadIssues(row) : null);
+            version == 3 ? ReadIssues(row) : null, version == 3 ? ReadDiagnostics(row) : null,
+            version == 3 ? ReadInstallation(row) : null);
+    }
+
+    private static WindowsDiagnostics? ReadDiagnostics(JsonElement row)
+    {
+        if (!row.TryGetProperty("diagnostics", out var value) || value.ValueKind == JsonValueKind.Null)
+            return null;
+        DateTimeOffset? date = null;
+        if (value.TryGetProperty("driverDate", out var text) && text.ValueKind != JsonValueKind.Null)
+            date = text.TryGetDateTimeOffset(out var parsed) ? parsed : throw Invalid();
+        return new(UInt32(value, "problemStatus"), NullableText(value, "matchingDeviceId"), UInt32(value, "driverRank"),
+            date, NullableText(value, "driverDescription"), NullableText(value, "driverInfSection"),
+            NullableText(value, "busReportedDeviceDescription"), NullableText(value, "deviceService"), NullableText(value, "statusMessage"));
+    }
+
+    private static InstallHistory? ReadInstallation(JsonElement row)
+    {
+        if (!row.TryGetProperty("installation", out var entry) || entry.ValueKind == JsonValueKind.Null)
+            return null;
+        var origin = ReadEnum<LogOrigin>(entry, "origin") ?? throw Invalid();
+        var state = ReadEnum<LogReadState>(entry, "state") ?? throw Invalid();
+        if (!Required(entry, "checkedAt", JsonValueKind.String).TryGetDateTimeOffset(out var date))
+            throw Invalid();
+        var last = Attempt("last");
+        var completed = Attempt("lastCompleted");
+        if ((state == LogReadState.Found) != (last is not null) || completed?.Outcome == InstallOutcome.Incomplete ||
+            (last is null && completed is not null))
+            throw Invalid();
+        string[]? safe = null;
+        if (entry.TryGetProperty("sanitizedExcerpt", out var excerpt) && excerpt.ValueKind != JsonValueKind.Null)
+        {
+            safe = ReadIds(entry, "sanitizedExcerpt");
+            if (safe.Length > InstallationLog.MaxLines || safe.Any(line => !InstallationLog.IsSanitized(line)))
+                throw Invalid();
+        }
+
+        return new(origin, date, state, Boolean(entry, "limited") ?? throw Invalid(), last, completed) { SanitizedExcerpt = safe };
+
+        InstallAttempt? Attempt(string key)
+        {
+            if (!entry.TryGetProperty(key, out var item) || item.ValueKind == JsonValueKind.Null)
+                return null;
+            var files = ReadIds(item, "infFiles", required: true);
+            var codes = Required(item, "codes", JsonValueKind.Array);
+            if (files.Length > InstallationLog.MaxLines || codes.GetArrayLength() > InstallationLog.MaxLines ||
+                files.Any(file => !System.Text.RegularExpressions.Regex.IsMatch(file, @"\A[A-Za-z0-9_-]{1,64}\.[iI][nN][fF]\z")))
+                throw Invalid();
+            var warnings = Int32(item, "warnings");
+            var errors = Int32(item, "errors");
+            if (warnings is null or < 0 || errors is null or < 0)
+                throw Invalid();
+            return new(Time("started"), Time("ended"), ReadEnum<InstallOutcome>(item, "outcome") ?? throw Invalid(),
+                UInt32(item, "exitCode"), files, warnings.Value, errors.Value,
+                [.. codes.EnumerateArray().Select(c => c.TryGetUInt32(out var number) ? number : throw Invalid())], Boolean(item, "limited") ?? throw Invalid());
+
+            DateTime? Time(string field) =>
+                !item.TryGetProperty(field, out var v) || v.ValueKind == JsonValueKind.Null ? null :
+                    v.TryGetDateTime(out var time) && time.Kind == DateTimeKind.Unspecified ? time : throw Invalid();
+        }
     }
 
     private static PropertyIssue[]? ReadIssues(JsonElement row)
