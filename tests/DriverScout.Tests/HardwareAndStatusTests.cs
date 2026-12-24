@@ -31,8 +31,8 @@ public sealed class HardwareAndStatusTests
 
     [Theory]
     [InlineData(@"ACPI\DEV_2000&REV_01")]
-    [InlineData(@"HDAUDIO\FUNC_01&VEN_1234&DEV_5678&REV_01")]
-    [InlineData(@"HID\VID_1234&PID_5678&REV_0100")]
+    [InlineData(@"HDAUDIO\FUNC_01&SUBSYS_12345678")]
+    [InlineData(@"HID\HID_DEVICE_UP:0001_U:0002")]
     [InlineData(@"I2C\TEST_DEVICE")]
     [InlineData(@"BTHENUM\DEV_1234&REV_01")]
     public void OtherBusesAreUnchanged(string input)

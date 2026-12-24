@@ -47,7 +47,7 @@ public sealed class ProvidersAndReportsTests
             [new("example", "<Provider>", "https://example.test/?q={id}&lang=en", ProviderCategory.ThirdParty)]);
         Assert.Contains("&lt;Model&gt;", html);
         Assert.Contains("&lt;Provider&gt;", html);
-        Assert.Contains("%26DEV_5678&amp;lang=en", html);
+        Assert.Contains("%26DEV_5678%20Windows%2011%20x64&amp;lang=en", html);
         Assert.Contains("C&amp;&lt;&gt;", html);
         Assert.DoesNotContain("PRIVATE-SERIAL", html);
         Assert.DoesNotContain("<script", html);
