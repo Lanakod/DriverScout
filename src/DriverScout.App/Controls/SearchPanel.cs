@@ -23,6 +23,7 @@ internal sealed class SearchPanel : TableLayoutPanel
     private readonly Button? _copyAll;
     private readonly Button _copyLink;
     private readonly ContextMenuStrip _linkMenu = new();
+    private readonly ContextMenuStrip _previewMenu = new();
     private readonly ToolTip _tips = new();
     private readonly Dictionary<Variant, Button> _variantButtons = [];
     private readonly List<(SearchProvider Provider, Button Button)> _providerButtons = [];
@@ -60,6 +61,12 @@ internal sealed class SearchPanel : TableLayoutPanel
         };
         _copyId = Ui.Button(T("Копировать ID", "Copy ID"), CopyId, Glyph.Clipboard, compact: true);
         _copyLink = Ui.Button(T("Копировать ссылку ▾", "Copy link ▾"), ShowCopyMenu, compact: true);
+        _previewMenu.Items.Add(T("Предпросмотр запроса", "Preview query"), null, (_, _) =>
+        {
+            if (_previewMenu.SourceControl is Button source)
+                Preview(_providerButtons.FirstOrDefault(entry => entry.Button == source).Provider);
+        });
+        _previewMenu.Opening += (_, _) => UiTheme.Apply(_previewMenu);
         _queryRow.Controls.Add(_copyId);
         if (copyOriginals)
         {
@@ -67,6 +74,7 @@ internal sealed class SearchPanel : TableLayoutPanel
             _queryRow.Controls.Add(_copyAll);
         }
         _queryRow.Controls.Add(_copyLink);
+        _queryRow.Controls.Add(Ui.Button(T("Предпросмотр запроса", "Preview query"), () => Preview(null), compact: true));
         if (!manual)
             _queryRow.Controls.Add(_append);
 
@@ -86,10 +94,10 @@ internal sealed class SearchPanel : TableLayoutPanel
             _windows.Width = 155;
             _architecture.Width = 145;
             Ui.Choices(_windows, Enum.GetValues<TargetOs>(),
-                value => SearchTarget.OsName(value) ?? TargetChoice(value == TargetOs.Automatic), TargetOs.Automatic);
+                value => SearchTarget.OsName(value) ?? TargetChoice(value == TargetOs.Automatic), string.IsNullOrWhiteSpace(computer.Windows) ? TargetOs.None : TargetOs.Automatic);
             Ui.Choices(_architecture, Enum.GetValues<TargetArchitecture>(),
                 value => SearchTarget.ArchitectureName(value) ?? TargetChoice(value == TargetArchitecture.Automatic),
-                TargetArchitecture.Automatic);
+                string.IsNullOrWhiteSpace(computer.Architecture) ? TargetArchitecture.None : TargetArchitecture.Automatic);
             _windows.SelectedIndexChanged += (_, _) => ChangeTarget();
             _architecture.SelectedIndexChanged += (_, _) => ChangeTarget();
             var selectors = Ui.Row(wrap: true);
@@ -132,6 +140,8 @@ internal sealed class SearchPanel : TableLayoutPanel
             button.Padding = new(4, 2, 4, 2);
             button.Margin = new(0, 0, 4, 4);
             _tips.SetToolTip(button, name + "\n" + _labels.Advice);
+            button.ContextMenuStrip = _previewMenu;
+            button.AccessibleDescription = T("Shift+F10 · Предпросмотр запроса", "Shift+F10 · Preview query");
             _providerButtons.Add((provider, button));
             _providersRow.Controls.Add(button);
         }
@@ -295,6 +305,19 @@ internal sealed class SearchPanel : TableLayoutPanel
         ChangeTarget();
     }
 
+    private void Preview(SearchProvider? chosen)
+    {
+        if (_selected is not { } selected)
+            return;
+        var entries = _providers.Where(p => chosen is null || p == chosen).Select(p => QueryPreview.Create(p, selected, _target)).OfType<QueryPreview>()
+            .Select(preview => preview.Describe(_labels)).ToArray();
+        if (entries.Length == 0)
+            _message(T("Нет доступных ссылок.", "No links available."));
+        else if (FindForm() is { } owner)
+            DiagnosticPreview.Show(owner, _labels, T("Предпросмотр запроса", "Query preview"),
+                string.Join(Environment.NewLine + Environment.NewLine, entries));
+    }
+
     private void ChangeTarget()
     {
         _target = _windows is not null && _architecture is not null
@@ -323,6 +346,7 @@ internal sealed class SearchPanel : TableLayoutPanel
         {
             _tips.Dispose();
             _linkMenu.Dispose();
+            _previewMenu.Dispose();
         }
         base.Dispose(disposing);
     }
