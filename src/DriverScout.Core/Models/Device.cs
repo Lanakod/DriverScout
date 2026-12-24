@@ -1,14 +1,14 @@
 namespace DriverScout.Core;
 
 public enum DeviceState { MissingDriver, Problem, Disabled, Healthy, Unknown }
-public enum DeviceFilter { Actionable, MissingDriver, AllProblems, Disabled, All }
+public enum DeviceFilter { Actionable, MissingDriver, AllProblems, Disabled, All, Unknown }
 
-public readonly record struct DeviceStatus(uint Result, uint Flags, uint Code)
+public readonly record struct DeviceStatus(uint Result, uint Flags, uint Code, bool Disappeared = false)
 {
     public const uint HasProblem = 0x400;
-    public uint? ProblemCode => Result == 0 && (Flags & HasProblem) != 0 ? Code : null;
+    public uint? ProblemCode => !Disappeared && Result == 0 && (Flags & HasProblem) != 0 ? Code : null;
 
-    public DeviceState State => Result != 0 ? DeviceState.Unknown : ProblemCode switch
+    public DeviceState State => Disappeared || Result != 0 ? DeviceState.Unknown : ProblemCode switch
     {
         28 => DeviceState.MissingDriver,
         22 => DeviceState.Disabled,
@@ -23,6 +23,7 @@ public readonly record struct DeviceStatus(uint Result, uint Flags, uint Code)
         DeviceFilter.AllProblems => ProblemCode.HasValue,
         DeviceFilter.Disabled => State == DeviceState.Disabled,
         DeviceFilter.All => true,
+        DeviceFilter.Unknown => State == DeviceState.Unknown,
         _ => false
     };
 }
@@ -32,10 +33,29 @@ public sealed record Device(
     string[] HardwareIds, string[] CompatibleIds, DeviceStatus Status,
     string DriverKey = "", string DriverProvider = "", string DriverVersion = "", string DriverInf = "")
 {
+    public HardwareIdentity? Identification { get; init; }
+    public PropertyIssue[] PropertyIssues { get; init; } = [];
     public string Name => string.IsNullOrWhiteSpace(FriendlyName) ? Description : FriendlyName;
 }
 
-public sealed record ComputerInfo(string Windows, string Architecture, string Manufacturer, string Model);
+public sealed record ComputerInfo(string Windows, string Architecture, string Manufacturer, string Model)
+{
+    public string? ModelQuery => string.IsNullOrWhiteSpace(Manufacturer) || string.IsNullOrWhiteSpace(Model) ||
+        Model.Trim() is "System Product Name" or "To Be Filled By O.E.M." or "Default string"
+        ? null : $"{Manufacturer.Trim()} {Model.Trim()}";
+}
+
+public enum PropertyReadState { Success, Missing, ApiError, InvalidType, InvalidData, DeviceGone }
+
+public sealed record PropertyIssue(string Property, PropertyReadState State, int Error = 0)
+{
+    public static PropertyReadState FromWindowsError(int error) => error switch
+    {
+        1168 => PropertyReadState.Missing, // ERROR_NOT_FOUND
+        433 or 1167 or unchecked((int)0xE000020B) or unchecked((int)0x800F020B) => PropertyReadState.DeviceGone,
+        _ => PropertyReadState.ApiError
+    };
+}
 
 public static class DeviceStrings
 {

@@ -21,6 +21,10 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../DriverScout.Core/DriverScout.Core.csproj" />
+    <EmbeddedResource Include="../../THIRD_PARTY_NOTICES.md" LogicalName="DriverScout.DataNotices" />
+    <AssemblyMetadata Include="Author" Value="$(Authors)" />
+    <AssemblyMetadata Include="DriverScout.Edition" Value="Portable" Condition="'$(SelfContained)' == 'true'" />
+    <AssemblyMetadata Include="DriverScout.Edition" Value="Lite" Condition="'$(SelfContained)' != 'true' And '$(RuntimeIdentifier)' != ''" />
   </ItemGroup>
   <ItemGroup Condition="'$(Configuration)' == 'Debug'">
     <EmbeddedResource Include="../../tests/DriverScout.Tests/fixtures/devices.json" LogicalName="DriverScout.Fixture" />

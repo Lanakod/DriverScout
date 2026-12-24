@@ -5,7 +5,7 @@
     "manufacturer": "Example Devices",
     "class": "Net",
     "instanceId": "TEST\\PCI\\PRIVATE-EXAMPLE-001",
-    "hardwareIds": ["PCI\\VEN_1234&DEV_5678&SUBSYS_00011234&REV_01", "PCI\\VEN_1234&DEV_5678"],
+    "hardwareIds": ["PCI\\VEN_8086&DEV_15F3&SUBSYS_00038086&REV_01", "PCI\\VEN_8086&DEV_15F3"],
     "compatibleIds": ["PCI\\CC_0200"],
     "status": { "result": 0, "flags": 1024, "code": 28 }
   },
@@ -16,8 +16,8 @@
     "class": "USB",
     "instanceId": "TEST\\USB\\PRIVATE-EXAMPLE-002",
     "hardwareIds": [
-      "USB\\VID_1234&PID_5678&REV_0100&MI_02",
-      "HID\\VEN_1234&DEV_5678&SUBSYS_00011234&REV_0100&COL01&USAGEPAGE_000C&USAGE_0001&COMPONENT_MANAGEMENT_INTERFACE_EXTENDED_DIAGNOSTICS_EXAMPLE_0123456789"
+      "USB\\VID_0BDA&PID_8153&REV_0100&MI_02",
+      "HID\\VEN_8086&DEV_15F3&SUBSYS_00038086&REV_0100&COL01&USAGEPAGE_000C&USAGE_0001&COMPONENT_MANAGEMENT_INTERFACE_EXTENDED_DIAGNOSTICS_EXAMPLE_0123456789"
     ],
     "compatibleIds": ["USB\\Class_03"],
     "status": { "result": 0, "flags": 1024, "code": 43 }

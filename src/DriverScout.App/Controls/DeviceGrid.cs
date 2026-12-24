@@ -92,7 +92,7 @@ internal sealed class DeviceGrid : DataGridView
 
     private Bitmap IconFor(Device device)
     {
-        var glyph = Glyphs.Device(device.Class);
+        var glyph = Glyphs.Device(device);
         if (!_icons.TryGetValue(glyph, out var icon))
         {
             icon = Glyphs.Image(glyph, UiTheme.Colors.Muted, Ui.Dip(this, 16));

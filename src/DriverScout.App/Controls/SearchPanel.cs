@@ -4,11 +4,14 @@ namespace DriverScout.App;
 
 internal sealed class SearchPanel : TableLayoutPanel
 {
-    private enum Variant { Full, WithoutRevision, VendorDevice, Compatible, Name }
+    private enum Variant { Full, WithoutRevision, VendorDevice, Compatible, Name, Model, Computer }
 
     private readonly Labels _labels;
     private readonly Action<string> _message;
-    private readonly string _system;
+    private readonly ComputerInfo _computer;
+    private readonly ComboBox? _windows;
+    private readonly ComboBox? _architecture;
+    private SearchTarget _target;
     private readonly FlowLayoutPanel _variants = Ui.Row(wrap: true);
     private readonly FlowLayoutPanel _providersRow = Ui.Row(wrap: true);
     private readonly FlowLayoutPanel _queryRow = Ui.Row(wrap: true);
@@ -31,11 +34,12 @@ internal sealed class SearchPanel : TableLayoutPanel
     private SearchId? _selected;
     private bool _changing;
 
-    internal SearchPanel(Labels labels, ComputerInfo computer, Action<string> message, bool copyOriginals = false)
+    internal SearchPanel(Labels labels, ComputerInfo computer, Action<string> message, bool copyOriginals = false, bool manual = false)
     {
         _labels = labels;
         _message = message;
-        _system = $"{computer.Windows.Split('·')[0].Trim()} {computer.Architecture.ToLowerInvariant()}";
+        _computer = computer;
+        _target = SearchTarget.Resolve(computer);
         Dock = DockStyle.Top;
         ColumnCount = 1;
         ColumnStyles.Add(new(SizeType.Percent, 100));
@@ -50,7 +54,8 @@ internal sealed class SearchPanel : TableLayoutPanel
         _append = new CheckBox
         {
             AutoSize = true,
-            Text = T($"Добавить {_system}", $"Include {_system}"),
+            Text = T($"Добавить {_target.Display}", $"Include {_target.Display}"),
+            Checked = true,
             Margin = new(0, 4, 8, 4)
         };
         _copyId = Ui.Button(T("Копировать ID", "Copy ID"), CopyId, Glyph.Clipboard, compact: true);
@@ -61,7 +66,9 @@ internal sealed class SearchPanel : TableLayoutPanel
             _copyAll = Ui.Button(T("Все Hardware IDs", "All hardware IDs"), CopyOriginals, compact: true);
             _queryRow.Controls.Add(_copyAll);
         }
-        _queryRow.Controls.AddRange([_copyLink, _append]);
+        _queryRow.Controls.Add(_copyLink);
+        if (!manual)
+            _queryRow.Controls.Add(_append);
 
         _ids.SelectedIndexChanged += (_, _) =>
         {
@@ -70,7 +77,26 @@ internal sealed class SearchPanel : TableLayoutPanel
             _selected = _visible[_ids.SelectedIndex];
             RefreshActions();
         };
-        _append.CheckedChanged += (_, _) => RefreshActions();
+        _append.CheckedChanged += (_, _) => ChangeTarget();
+
+        if (manual)
+        {
+            _windows = Ui.Combo(T("Целевая ОС", "Target OS"));
+            _architecture = Ui.Combo(T("Архитектура", "Architecture"));
+            _windows.Width = 155;
+            _architecture.Width = 145;
+            Ui.Choices(_windows, Enum.GetValues<TargetOs>(),
+                value => SearchTarget.OsName(value) ?? TargetChoice(value == TargetOs.Automatic), TargetOs.Automatic);
+            Ui.Choices(_architecture, Enum.GetValues<TargetArchitecture>(),
+                value => SearchTarget.ArchitectureName(value) ?? TargetChoice(value == TargetArchitecture.Automatic),
+                TargetArchitecture.Automatic);
+            _windows.SelectedIndexChanged += (_, _) => ChangeTarget();
+            _architecture.SelectedIndexChanged += (_, _) => ChangeTarget();
+            var selectors = Ui.Row(wrap: true);
+            selectors.Controls.AddRange([Ui.Label(T("ОС", "OS")), _windows,
+                Ui.Label(T("Архитектура", "Architecture")), _architecture]);
+            this.Add(selectors);
+        }
 
         this.Add(_empty);
         this.Add(_variants);
@@ -100,9 +126,11 @@ internal sealed class SearchPanel : TableLayoutPanel
             var name = _labels.Provider(provider);
             var button = Ui.Button(name, () =>
             {
-                if (Link(provider, SelectedValue) is { } url)
+                if (Link(provider, _selected) is { } url)
                     Ui.Open(this, url.AbsoluteUri, _labels);
             }, provider.Category == ProviderCategory.Official ? Glyph.Shield : Glyph.External, compact: true);
+            button.Padding = new(4, 2, 4, 2);
+            button.Margin = new(0, 0, 4, 4);
             _tips.SetToolTip(button, name + "\n" + _labels.Advice);
             _providerButtons.Add((provider, button));
             _providersRow.Controls.Add(button);
@@ -111,10 +139,11 @@ internal sealed class SearchPanel : TableLayoutPanel
         RefreshActions();
     }
 
-    internal void SetIds(string[] originals, string[] compatible, string? name, IdKind preferred, string? keep = null)
+    internal void SetIds(string[] originals, string[] compatible, string? name, IdKind preferred, string? keep = null,
+        string? model = null, string? computer = null)
     {
         _originals = originals.Where(id => !string.IsNullOrWhiteSpace(id)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-        _options = SearchChoices.VisibleOptions(_originals, compatible, name);
+        _options = SearchChoices.VisibleOptions(_originals, compatible, name, model, computer);
         var selected = (keep is null ? null : _options.FirstOrDefault(id => id == _selected)
                 ?? _options.FirstOrDefault(id => id.Value.Equals(keep, StringComparison.OrdinalIgnoreCase)))
             ?? _options.FirstOrDefault(id => id.Kind == preferred)
@@ -145,6 +174,8 @@ internal sealed class SearchPanel : TableLayoutPanel
         IdKind.WithoutRevision => Variant.WithoutRevision,
         IdKind.VendorDevice => Variant.VendorDevice,
         IdKind.Compatible => Variant.Compatible,
+        IdKind.Model => Variant.Model,
+        IdKind.Computer => Variant.Computer,
         _ => Variant.Name
     };
 
@@ -154,15 +185,19 @@ internal sealed class SearchPanel : TableLayoutPanel
         Variant.WithoutRevision => T("Без REV", "Without REV"),
         Variant.VendorDevice => VendorCaption(),
         Variant.Compatible => "Compatible IDs",
+        Variant.Model => _labels.Kind(IdKind.Model),
+        Variant.Computer => _labels.Kind(IdKind.Computer),
         _ => T("Название устройства", "Device name")
     };
 
     private string VendorCaption()
     {
         var ids = _options.Where(id => id.Kind == IdKind.VendorDevice);
-        if (ids.All(id => id.Value.StartsWith("PCI\\", StringComparison.OrdinalIgnoreCase)))
+        if (ids.All(id => id.Value.StartsWith("PCI\\", StringComparison.OrdinalIgnoreCase) ||
+            id.Value.StartsWith("HDAUDIO\\", StringComparison.OrdinalIgnoreCase)))
             return "VEN + DEV";
-        if (ids.All(id => id.Value.StartsWith("USB\\", StringComparison.OrdinalIgnoreCase)))
+        if (ids.All(id => id.Value.StartsWith("USB\\", StringComparison.OrdinalIgnoreCase) ||
+            id.Value.StartsWith("HID\\", StringComparison.OrdinalIgnoreCase)))
             return "VID + PID";
         return T("Производитель + устройство", "Vendor + device");
     }
@@ -204,7 +239,7 @@ internal sealed class SearchPanel : TableLayoutPanel
 
     internal void CopyId()
     {
-        if (_selected is { Kind: not IdKind.Name } id && Ui.Copy(this, id.Value, _labels))
+        if (_selected is { IsHardwareIdentifier: true } id && Ui.Copy(this, id.Value, _labels))
             _message(T("Идентификатор скопирован.", "Identifier copied."));
     }
 
@@ -214,11 +249,12 @@ internal sealed class SearchPanel : TableLayoutPanel
             _message(T("Аппаратные идентификаторы скопированы.", "Hardware IDs copied."));
     }
 
-    internal void CopyLink() => CopyLink(_defaultProvider);
+    internal void CopyLink() => CopyLink(_providers.OrderByDescending(p => p == _defaultProvider)
+        .FirstOrDefault(p => Link(p, _selected) is not null));
 
     private void CopyLink(SearchProvider? provider)
     {
-        if (Ui.Copy(this, Link(provider, SelectedValue)?.AbsoluteUri, _labels))
+        if (Ui.Copy(this, Link(provider, _selected)?.AbsoluteUri, _labels))
             _message(T("Поисковая ссылка скопирована.", "Search link copied."));
     }
 
@@ -229,7 +265,7 @@ internal sealed class SearchPanel : TableLayoutPanel
         foreach (var provider in _providers.OrderByDescending(p => p == _defaultProvider))
         {
             var item = _linkMenu.Items.Add(_labels.Provider(provider), null, (_, _) => CopyLink(provider));
-            item.Enabled = Link(provider, SelectedValue) is not null;
+            item.Enabled = Link(provider, _selected) is not null;
         }
         UiTheme.Apply(_linkMenu);
         _linkMenu.Show(_copyLink, new Point(0, _copyLink.Height));
@@ -239,25 +275,35 @@ internal sealed class SearchPanel : TableLayoutPanel
     {
         var links = from id in ids
                     from provider in _providers
-                    let url = Link(provider, id)
+                    let url = Link(provider, new(id, IdKind.Full))
                     where url is not null
                     select url.AbsoluteUri;
-        if (Ui.Copy(this, string.Join(Environment.NewLine, links), _labels))
+        if (Ui.Copy(this, string.Join(Environment.NewLine, links.Distinct(StringComparer.Ordinal)), _labels))
             _message(T("Поисковые ссылки скопированы.", "Search links copied."));
     }
 
-    private Uri? Link(SearchProvider? provider, string? id) =>
-        string.IsNullOrWhiteSpace(id) ? null : provider?.Build(_append.Checked ? $"{id} {_system}" : id);
+    private string TargetChoice(bool automatic) => automatic ? T("Автоматически", "Automatic") : T("Без указания", "Unspecified");
+
+    private void ChangeTarget()
+    {
+        _target = _windows is not null && _architecture is not null
+            ? SearchTarget.Resolve(_computer, Ui.Value(_windows, TargetOs.Automatic), Ui.Value(_architecture, TargetArchitecture.Automatic))
+            : _append.Checked ? SearchTarget.Resolve(_computer) : SearchTarget.Unspecified;
+        RefreshActions();
+    }
+
+    private Uri? Link(SearchProvider? provider, SearchId? query) =>
+        query is null ? null : provider?.BuildSearch(query, _target);
 
     private void RefreshActions()
     {
-        _copyId.Enabled = _selected is { Kind: not IdKind.Name };
+        _copyId.Enabled = _selected is { IsHardwareIdentifier: true };
         if (_copyAll is not null)
             _copyAll.Visible = _originals.Length > 1;
-        _copyLink.Enabled = _providers.Any(p => Link(p, SelectedValue) is not null);
-        _append.Enabled = _selected is not null && _providers.Length > 0;
+        _copyLink.Enabled = _providers.Any(p => Link(p, _selected) is not null);
+        _append.Enabled = _selected is not null && _providers.Any(p => (p.Capabilities & SearchCapability.Target) != 0);
         foreach (var (provider, button) in _providerButtons)
-            button.Enabled = Link(provider, SelectedValue) is not null;
+            button.Enabled = Link(provider, _selected) is not null;
     }
 
     protected override void Dispose(bool disposing)

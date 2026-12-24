@@ -25,15 +25,18 @@ DriverScout helps IT support staff find suitable drivers for problem devices. It
 
 ## Interface
 
-![Compact driver search in the light theme with synthetic devices](assets/screenshot-light.png)
+![Offline PCI identification and driver search in the light theme](assets/screenshot-light.png)
 
 ![USB descriptor failure guidance in the dark theme on a synthetic device](assets/screenshot-dark.png)
+
+![The About dialog with developer and build details](assets/screenshot-about.png)
 
 ## Features
 
 - Automatic scans of present devices, a dedicated Code 28 category and problem filters.
 - Hardware IDs, compatible IDs, device status, problem codes and installed driver details.
-- Search a full or shortened PCI/USB ID, a selected compatible ID or the device name when hardware IDs are unavailable.
+- Search full or shortened PCI, USB, HDAUDIO and HID IDs, a selected Compatible ID, a model from the database, or the computer model. The Windows device name stays visible.
+- Embedded PCI and USB ID databases identify vendors, devices and exact PCI subsystem matches offline. A database match is a clue to the model. Official component and computer support links are shown separately when available.
 - Statistics cards switch filters. Select a hardware or compatible ID, copy it and open a search provider from one panel.
 - Local hints suggest what to check for common error codes and USB descriptor failures. [Device Manager error codes](https://support.microsoft.com/en-us/windows/hardware/drivers/error-codes-in-device-manager-in-windows).
 - Multi-ID manual lookup, clipboard and export. Russian and English interface, system, light and dark themes.
@@ -66,7 +69,7 @@ Ctrl+F focuses the device search, Ctrl+C copies the selected ID, and Ctrl+S open
 
 ## Search providers
 
-Google, Yandex, DuckDuckGo, Bing, Driver.ru (third-party catalog) and Microsoft Update Catalog (official source). Add providers in Settings using an HTTPS template containing `{id}`. Check driver compatibility and signatures. Prefer the device manufacturer or Microsoft Update Catalog.
+Google, Yandex, DuckDuckGo, Bing, Driver.ru (third-party catalog) and Microsoft Update Catalog (official source). Manual lookup lets you choose the target Windows version and architecture or omit either field. Microsoft Update Catalog and Driver.ru receive the raw ID. Add providers in Settings using an HTTPS template containing `{id}`. Check driver compatibility and signatures. Prefer the device manufacturer or Microsoft Update Catalog.
 
 ## Offline use
 
@@ -74,7 +77,7 @@ Scanning, filtering, configuration, link generation and export work offline. Ope
 
 ## Export
 
-TXT, CSV, JSON and standalone HTML include system information and problem devices, including disabled devices. HTML includes clickable links and opens without external resources. Device Instance IDs are included only when selected explicitly.
+TXT, CSV, JSON (schema 2) and standalone HTML include scan metadata and identification details. Choose missing drivers, devices requiring attention (default), all problems, the current filter or all devices. HTML groups search links by query and labels official support sources. Device Instance IDs are included only when selected explicitly.
 
 ## Security and privacy
 
@@ -104,6 +107,10 @@ Use the [GitHub issue forms](https://github.com/Lanakod/DriverScout/issues/new/c
 
 See the [contribution guide](CONTRIBUTING.md) and [Code of Conduct](CODE_OF_CONDUCT.md).
 
+## Developer
+
+Maxim Malakhov (Lanakod), DevOps / NetOps. [Website](https://lanakod.com) · [GitHub](https://github.com/Lanakod).
+
 ## License
 
-Source Available under the [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE). Portable runtime licenses and notices are available under About. [Windows .NET license terms](https://github.com/dotnet/core/blob/main/license-information-windows.md).
+Source Available under the [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE). Embedded PCI and USB data use BSD-3-Clause. [Third-party notices](THIRD_PARTY_NOTICES.md) and Portable runtime licenses are available under About. [Windows .NET license terms](https://github.com/dotnet/core/blob/main/license-information-windows.md).

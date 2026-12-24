@@ -7,7 +7,7 @@ namespace DriverScout.App;
 internal sealed class MainForm : Form
 {
     private static readonly DeviceFilter?[] Filters =
-        [DeviceFilter.Actionable, DeviceFilter.All, DeviceFilter.MissingDriver, null, DeviceFilter.Disabled, DeviceFilter.AllProblems];
+        [DeviceFilter.Actionable, DeviceFilter.All, DeviceFilter.MissingDriver, null, DeviceFilter.Disabled, DeviceFilter.AllProblems, DeviceFilter.Unknown];
 
     private readonly Settings _settings;
     private readonly Labels _labels;
@@ -30,6 +30,8 @@ internal sealed class MainForm : Form
     private Bitmap? _logo;
     private Size _initialSize;
     private Device[] _devices = [];
+    private Device[] _visibleDevices = [];
+    private DateTimeOffset? _scannedAt;
     private bool _scanning;
     private bool _hasScan;
     private bool _populating;
@@ -134,7 +136,7 @@ internal sealed class MainForm : Form
 
         var statusBar = new StatusStrip { Dock = DockStyle.Fill, SizingGrip = true, ShowItemToolTips = true, Margin = Padding.Empty };
         statusBar.Items.AddRange([_status, _notice, _visible]);
-        var content = Ui.Stack(12);
+        var content = Ui.Stack(10);
         var headerRow = new RowStyle(SizeType.Absolute, 72);
         content.RowCount++;
         content.RowStyles.Add(headerRow);
@@ -309,10 +311,23 @@ internal sealed class MainForm : Form
         try
         {
             var token = _closing.Token;
-            var devices = await Task.Run(() => _scan(token), token);
+            var scannedAt = DateTimeOffset.UtcNow;
+            var devices = await Task.Run(() =>
+            {
+                var scanned = _scan(token);
+                var catalog = HardwareCatalog.Default;
+                for (var index = 0; index < scanned.Length; index++)
+                {
+                    token.ThrowIfCancellationRequested();
+                    var device = scanned[index];
+                    scanned[index] = device with { Identification = catalog.Identify(device.HardwareIds) };
+                }
+                return scanned;
+            }, token);
             if (IsDisposed || token.IsCancellationRequested)
                 return;
             _devices = devices;
+            _scannedAt = scannedAt;
             _hasScan = true;
             _scanFailed = false;
             Populate();
@@ -354,6 +369,7 @@ internal sealed class MainForm : Form
         _populating = true;
         try
         {
+            _visibleDevices = devices;
             _list.SetDevices(devices, _selectedInstance);
         }
         finally
@@ -370,7 +386,8 @@ internal sealed class MainForm : Form
     }
 
     private bool Matches(Device d, string query) => query.Length == 0 ||
-        new[] { _list.DeviceName(d), d.Description, d.Manufacturer, d.Class, d.InstanceId, d.Status.ProblemCode?.ToString() ?? "" }
+        new[] { _list.DeviceName(d), d.Description, d.Manufacturer, d.Class, d.InstanceId, d.Status.ProblemCode?.ToString() ?? "",
+            d.Identification?.Model ?? "", d.Identification?.Vendor ?? "", d.Identification?.Subsystem ?? "" }
             .Concat(d.HardwareIds).Concat(d.CompatibleIds)
             .Any(value => value.Contains(query, StringComparison.OrdinalIgnoreCase));
 
@@ -440,83 +457,8 @@ internal sealed class MainForm : Form
 
     private void About()
     {
-        using var dialog = new Form
-        {
-            Text = T("О программе", "About"),
-            Size = new(650, 310),
-            MinimumSize = new(400, 250),
-            StartPosition = FormStartPosition.CenterParent,
-            FormBorderStyle = FormBorderStyle.FixedDialog,
-            MaximizeBox = false,
-            MinimizeBox = false,
-            ShowInTaskbar = false,
-            AutoScaleMode = AutoScaleMode.Dpi
-        };
-        var body = Ui.Card(16);
-        body.Add(Ui.Label($"DriverScout {Program.Version}", Ui.TextStyle.Title));
-        body.Add(Ui.Label("Lanakod  ·  MIT + NO CLAUDE License (MITNC-1.0)", Ui.TextStyle.Muted));
-        var advice = Ui.Label(_labels.Advice);
-        Ui.Wrap(advice, body);
-        body.Add(advice);
-        var links = Ui.Row(wrap: true);
-        const string repository = "https://github.com/Lanakod/DriverScout";
-        links.Controls.AddRange([Ui.Button("GitHub", () => Ui.Open(dialog, repository, _labels)),
-            Ui.Button(T("Релизы", "Releases"), () => Ui.Open(dialog, repository + "/releases", _labels)),
-            Ui.Button("Issues", () => Ui.Open(dialog, repository + "/issues", _labels)),
-            Ui.Button(T("Лицензия", "License"), () => Ui.Open(dialog, repository + "/blob/master/LICENSE", _labels))]);
-        if (typeof(Program).Assembly.GetManifestResourceInfo("DriverScout.RuntimeLicense.Core") is not null)
-            links.Controls.Add(Ui.Button(T("Лицензии .NET", ".NET licenses"), () => RuntimeLicenses(dialog)));
-        body.Add(links);
-        dialog.Controls.Add(Ui.Scroll(body));
-        Ui.PrepareDialog(dialog);
+        using var dialog = new AboutForm(_labels, _logo);
         dialog.ShowDialog(this);
-    }
-
-    private void RuntimeLicenses(IWin32Window owner)
-    {
-        var notices = new StringBuilder();
-        var assembly = typeof(Program).Assembly;
-        foreach (var (resource, heading) in new[]
-        {
-            ("Core", ".NET Runtime"), ("Desktop", ".NET Desktop Runtime"), ("Notices", "Third-party notices")
-        })
-        {
-            using var input = assembly.GetManifestResourceStream("DriverScout.RuntimeLicense." + resource);
-            if (input is null)
-                continue;
-            using var reader = new StreamReader(input);
-            notices.AppendLine(heading).AppendLine(reader.ReadToEnd()).AppendLine();
-        }
-
-        using var dialog = new Form
-        {
-            Text = T("Лицензии .NET", ".NET licenses"),
-            StartPosition = FormStartPosition.CenterParent,
-            Size = new(755, 535),
-            MinimumSize = new(440, 300),
-            ShowInTaskbar = false,
-            AutoScaleMode = AutoScaleMode.Dpi
-        };
-        var body = Ui.Stack(16);
-        body.Add(Ui.Label(dialog.Text, Ui.TextStyle.Heading));
-        body.Add(new TextBox
-        {
-            Dock = DockStyle.Fill,
-            Multiline = true,
-            ReadOnly = true,
-            ScrollBars = ScrollBars.Both,
-            WordWrap = false,
-            Font = Ui.IdFont,
-            Text = notices.ToString(),
-            AccessibleName = dialog.Text
-        }, SizeType.Percent, 100);
-        var links = Ui.Row();
-        links.Controls.Add(Ui.Button(T("Условия .NET для Windows", ".NET license terms for Windows"), () =>
-            Ui.Open(dialog, "https://github.com/dotnet/core/blob/main/license-information-windows.md", _labels)));
-        body.Add(links);
-        dialog.Controls.Add(body);
-        Ui.PrepareDialog(dialog);
-        dialog.ShowDialog(owner);
     }
 
     private void Export()
@@ -540,7 +482,8 @@ internal sealed class MainForm : Form
         try
         {
             File.WriteAllText(dialog.FileName,
-                Reports.Render(format, _computer, _devices, _settings.Providers(), _labels, options.IncludeInstance),
+                Reports.Render(format, _computer, _devices, _settings.Providers(), _labels, options.IncludeInstance,
+                    new(options.Scope, Program.Version, _scannedAt, SearchTarget.Resolve(_computer), _visibleDevices)),
                 new UTF8Encoding(format == ReportFormat.Csv));
             Notify(T("Отчёт сохранён.", "Report saved."));
         }

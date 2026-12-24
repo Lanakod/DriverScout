@@ -38,10 +38,6 @@ internal static unsafe partial class SetupApi
     internal static partial int SetupDiEnumDeviceInfo(DeviceSet set, uint index, ref DeviceInfo info);
 
     [LibraryImport("setupapi.dll", SetLastError = true)]
-    internal static partial int SetupDiGetDeviceRegistryPropertyW(DeviceSet set, in DeviceInfo info, uint property,
-        out uint type, byte* buffer, uint size, out uint required);
-
-    [LibraryImport("setupapi.dll", SetLastError = true)]
     internal static partial int SetupDiGetDevicePropertyW(DeviceSet set, in DeviceInfo info, in PropertyKey key,
         out uint type, byte* buffer, uint size, out uint required, uint flags);
 
