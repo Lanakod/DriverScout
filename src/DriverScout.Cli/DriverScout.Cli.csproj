@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <AssemblyName>DriverScout-cli</AssemblyName>
+    <Product>DriverScout</Product>
+    <Description>DriverScout Command-Line Diagnostics</Description>
+    <PublishSingleFile Condition="'$(RuntimeIdentifier)' != ''">true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile Condition="'$(SelfContained)' == 'true'">true</EnableCompressionInSingleFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../DriverScout.Windows/DriverScout.Windows.csproj" />
+    <EmbeddedResource Include="../../THIRD_PARTY_NOTICES.md" LogicalName="DriverScout.DataNotices" />
+  </ItemGroup>
+  <Target Name="EmbedRuntimeLicenses" BeforeTargets="AssignTargetPaths" DependsOnTargets="ResolveFrameworkReferences"
+          Condition="'$(SelfContained)' == 'true'">
+    <ItemGroup>
+      <EmbeddedResource Include="%(ResolvedRuntimePack.PackageDirectory)/LICENSE.TXT"
+                        LogicalName="DriverScout.RuntimeLicense.Core"
+                        Condition="'%(ResolvedRuntimePack.FrameworkName)' == 'Microsoft.NETCore.App'" />
+      <EmbeddedResource Include="%(ResolvedRuntimePack.PackageDirectory)/THIRD-PARTY-NOTICES.TXT"
+                        LogicalName="DriverScout.RuntimeLicense.Notices"
+                        Condition="'%(ResolvedRuntimePack.FrameworkName)' == 'Microsoft.NETCore.App'" />
+    </ItemGroup>
+  </Target>
+</Project>

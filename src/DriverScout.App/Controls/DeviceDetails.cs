@@ -5,7 +5,7 @@ namespace DriverScout.App;
 internal sealed class DeviceDetails : TableLayoutPanel
 {
     private readonly Labels _labels;
-    private readonly ComputerInfo _computer;
+    private ComputerInfo _computer;
     private readonly Action<string> _message;
     private readonly Ui.Surface _empty = Ui.Card(16);
     private readonly Ui.Surface _summary = Ui.Card(10);
@@ -140,6 +140,12 @@ internal sealed class DeviceDetails : TableLayoutPanel
 
     internal void SetProviders(Settings settings) => _search.SetProviders(settings);
 
+    internal void SetComputer(ComputerInfo computer)
+    {
+        _computer = computer;
+        _search.SetComputer(computer);
+    }
+
     internal void SetDevice(Device? device, string empty, IdKind preferred)
     {
         var keepSearch = !string.IsNullOrEmpty(device?.InstanceId) &&
@@ -173,7 +179,7 @@ internal sealed class DeviceDetails : TableLayoutPanel
 
             var status = device.Status;
             _techValues[0].Text = Available(status.Result == 0 ? $"0x{status.Flags:X8}" : null);
-            _techValues[1].Text = $"0x{status.Result:X8}";
+            _techValues[1].Text = Available(status.Result is { } result ? $"0x{result:X8}" : null);
             _techValues[2].Text = Available(device.InstanceId);
             _techValues[3].Text = Available(device.DriverKey);
             _techValues[4].Text = Available(device.DriverProvider);
@@ -235,7 +241,7 @@ internal sealed class DeviceDetails : TableLayoutPanel
             return;
         var status = device.Status;
         var text = string.Join(Environment.NewLine, new[] {
-            $"DriverScout {Program.Version}", device.Name, _problem.Text, $"CONFIGRET 0x{status.Result:X8}",
+            $"DriverScout {Program.Version}", device.Name, _problem.Text, status.Result is { } result ? $"CONFIGRET 0x{result:X8}" : "",
             status.Result == 0 ? $"DN Status 0x{status.Flags:X8}" : "", _identitySource.Text,
             string.Join(Environment.NewLine, device.HardwareIds), string.Join(Environment.NewLine, device.CompatibleIds),
             device.DriverProvider, device.DriverVersion, device.DriverInf, PropertyIssues(device)

@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Text.Json;
 using DriverScout.Core;
+using DriverScout.Windows;
 
 namespace DriverScout.App;
 
@@ -38,7 +39,10 @@ internal static class Program
         }
 #endif
         UiTheme.Configure(settings.Theme);
-        using var window = new MainForm(settings, error, scan, computer, args.Contains("--manual", StringComparer.Ordinal));
+        var reportIndex = Array.IndexOf(args, "--open");
+        var report = reportIndex >= 0 ? args.ElementAtOrDefault(reportIndex + 1) ?? "" :
+            args.FirstOrDefault(arg => !arg.StartsWith('-') && arg.EndsWith(".json", StringComparison.OrdinalIgnoreCase));
+        using var window = new MainForm(settings, error, scan, computer, args.Contains("--manual", StringComparer.Ordinal), report);
 #if DEBUG
         if (args.Contains("--fixture", StringComparer.Ordinal) && args.Contains("--fixture-layout", StringComparer.Ordinal))
         {

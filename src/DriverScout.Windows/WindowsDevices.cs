@@ -2,11 +2,11 @@ using System.ComponentModel;
 using System.Runtime.InteropServices;
 using DriverScout.Core;
 using Microsoft.Win32;
-using static DriverScout.App.SetupApi;
+using static DriverScout.Windows.SetupApi;
 
-namespace DriverScout.App;
+namespace DriverScout.Windows;
 
-internal static unsafe class WindowsDevices
+public static unsafe class WindowsDevices
 {
     private const uint StringProperty = 0x12;
     private const uint StringListProperty = 0x2012;

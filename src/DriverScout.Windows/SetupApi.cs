@@ -1,7 +1,7 @@
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
 
-namespace DriverScout.App;
+namespace DriverScout.Windows;
 
 internal static unsafe partial class SetupApi
 {

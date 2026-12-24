@@ -8,7 +8,7 @@ internal sealed class SearchPanel : TableLayoutPanel
 
     private readonly Labels _labels;
     private readonly Action<string> _message;
-    private readonly ComputerInfo _computer;
+    private ComputerInfo _computer;
     private readonly ComboBox? _windows;
     private readonly ComboBox? _architecture;
     private SearchTarget _target;
@@ -283,6 +283,17 @@ internal sealed class SearchPanel : TableLayoutPanel
     }
 
     private string TargetChoice(bool automatic) => automatic ? T("Автоматически", "Automatic") : T("Без указания", "Unspecified");
+
+    internal void SetComputer(ComputerInfo computer)
+    {
+        if (_computer == computer)
+            return;
+        _computer = computer;
+        var automatic = SearchTarget.Resolve(computer);
+        _append.Text = T($"Добавить {automatic.Display}", $"Include {automatic.Display}");
+        _append.Visible = automatic.Display.Length > 0;
+        ChangeTarget();
+    }
 
     private void ChangeTarget()
     {

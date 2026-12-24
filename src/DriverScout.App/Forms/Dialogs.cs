@@ -68,7 +68,7 @@ internal sealed class ExportOptions : Form
     public bool IncludeInstance => _instance.Checked;
     public ReportScope Scope => Ui.Value(_scope, ReportScope.Actionable);
 
-    public ExportOptions(Labels labels)
+    public ExportOptions(Labels labels, ReportScope initialScope)
     {
         Text = labels.T("Экспорт отчёта", "Export report");
         AutoScaleMode = AutoScaleMode.Dpi;
@@ -86,7 +86,7 @@ internal sealed class ExportOptions : Form
             ReportScope.CurrentFilter => labels.T("Устройства текущего фильтра", "Currently displayed devices"),
             ReportScope.All => labels.Filter(DeviceFilter.All),
             _ => labels.Filter(DeviceFilter.Actionable)
-        }, ReportScope.Actionable);
+        }, initialScope);
         _instance = new CheckBox
         {
             AutoSize = true,
