@@ -4,6 +4,22 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ## [Unreleased]
 
+## [0.1.3]
+
+The comparison points to the development branch until `v0.1.3` is tagged.
+
+### Added
+
+- Offline PCI and USB ID databases with model and exact PCI subsystem matches, source metadata, and official component and OEM support links.
+- HDAUDIO and HID query variants, model search, and optional Windows version and architecture in manual lookup.
+- Export scopes, JSON schema 2, grouped HTML links, and scan metadata in all report formats.
+- About dialog with developer profile, build details, copyable diagnostics, and bundled license notices.
+
+### Changed
+
+- Separate unavailable device status from driver problems and expose failed property reads in device diagnostics.
+- Distinguish Ethernet and Wi-Fi with separate icons and tighten search panel spacing.
+
 ## [0.1.2]
 
 ### Added
@@ -42,7 +58,8 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 - Instance IDs are excluded from reports by default.
 - Search links require explicit user action and use HTTPS. Exports escape HTML and guard CSV text against spreadsheet formulas.
 
-[Unreleased]: https://github.com/Lanakod/DriverScout/compare/v0.1.1...master
-[0.1.2]: https://github.com/Lanakod/DriverScout/compare/v0.1.1...master
+[Unreleased]: https://github.com/Lanakod/DriverScout/compare/v0.1.2...master
+[0.1.3]: https://github.com/Lanakod/DriverScout/compare/v0.1.2...feat/smart-hardware-identification
+[0.1.2]: https://github.com/Lanakod/DriverScout/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/Lanakod/DriverScout/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/Lanakod/DriverScout/releases/tag/v0.1.0
