@@ -124,7 +124,7 @@ public sealed class SmartHardwareTests
             Reports.Render(format, Computer, [device], SearchProvider.BuiltIn, new("en"), options: options);
         using var json = JsonDocument.Parse(Render(ReportFormat.Json));
         var root = json.RootElement;
-        Assert.Equal(2, root.GetProperty("schemaVersion").GetInt32());
+        Assert.Equal(3, root.GetProperty("schemaVersion").GetInt32());
         Assert.Equal("0.1.3", root.GetProperty("appVersion").GetString());
         Assert.Equal(scanned, root.GetProperty("scannedAt").GetDateTimeOffset());
         Assert.Equal("Windows 11", root.GetProperty("target").GetProperty("windows").GetString());

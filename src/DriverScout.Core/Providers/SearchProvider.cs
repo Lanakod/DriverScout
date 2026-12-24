@@ -31,8 +31,9 @@ public sealed record SearchProvider(string Key, string Name, string Template, Pr
             query.Kind is IdKind.Model or IdKind.Computer ? SearchCapability.Model : SearchCapability.Text;
         if ((Capabilities & required) == 0)
             return null;
-        return Build((Capabilities & SearchCapability.Target) != 0 && target.Display.Length > 0
-            ? $"{query.Value} {target.Display}" : query.Value);
+        var value = (Capabilities & SearchCapability.Target) != 0 && target.Display.Length > 0
+            ? $"{query.Value} {target.Display}" : query.Value;
+        return value.Length <= 1024 ? Build(value) : null;
     }
 
     public Uri? Build(string query)

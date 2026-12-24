@@ -64,6 +64,8 @@ public static partial class HardwareIds
             options.FirstOrDefault(id => id.Kind == IdKind.Name) ?? options.FirstOrDefault();
     }
 
+    internal static string RevisionIndependent(string id) => Derive(id)?.WithoutRevision ?? id;
+
     private static (string WithoutRevision, string VendorDevice)? Derive(string id)
     {
         var pci = Pci().Match(id);

@@ -3,18 +3,23 @@ namespace DriverScout.Core;
 public enum DeviceState { MissingDriver, Problem, Disabled, Healthy, Unknown }
 public enum DeviceFilter { Actionable, MissingDriver, AllProblems, Disabled, All, Unknown }
 
-public readonly record struct DeviceStatus(uint Result, uint Flags, uint Code, bool Disappeared = false)
+public readonly record struct DeviceStatus(uint? Result, uint? Flags, uint Code, bool Disappeared = false,
+    DeviceState? ReportedState = null, uint? ReportedProblemCode = null)
 {
     public const uint HasProblem = 0x400;
-    public uint? ProblemCode => !Disappeared && Result == 0 && (Flags & HasProblem) != 0 ? Code : null;
+    public uint? ProblemCode => ReportedState.HasValue ? ReportedProblemCode :
+        !Disappeared && Result == 0 && Flags is { } flags && (flags & HasProblem) != 0 ? Code : null;
 
-    public DeviceState State => Disappeared || Result != 0 ? DeviceState.Unknown : ProblemCode switch
+    internal static DeviceStatus FromReport(DeviceState state, uint? problemCode) =>
+        new(null, null, 0, ReportedState: state, ReportedProblemCode: problemCode);
+
+    public DeviceState State => ReportedState ?? (Disappeared || Result != 0 ? DeviceState.Unknown : ProblemCode switch
     {
         28 => DeviceState.MissingDriver,
         22 => DeviceState.Disabled,
         not null => DeviceState.Problem,
         _ => DeviceState.Healthy
-    };
+    });
 
     public bool Matches(DeviceFilter filter) => filter switch
     {

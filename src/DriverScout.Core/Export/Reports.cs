@@ -9,7 +9,8 @@ public enum ReportFormat { Text, Csv, Json, Html }
 public enum ReportScope { MissingDriver, Actionable, AllProblems, CurrentFilter, All }
 
 public sealed record ReportOptions(ReportScope Scope = ReportScope.Actionable, string? AppVersion = null,
-    DateTimeOffset? ScannedAt = null, SearchTarget? Target = null, IReadOnlyList<Device>? CurrentDevices = null);
+    DateTimeOffset? ScannedAt = null, SearchTarget? Target = null, IReadOnlyList<Device>? CurrentDevices = null,
+    DiagnosticSnapshot? Snapshot = null, bool DeduplicateLinks = false);
 
 public static class Reports
 {
@@ -27,8 +28,10 @@ public static class Reports
         options ??= new();
         var target = options.Target ?? SearchTarget.Resolve(computer);
         var enabled = providers.Where(p => p.Enabled).ToArray();
+        var uniqueLinks = options.DeduplicateLinks ? new HashSet<string>(StringComparer.Ordinal) : null;
         var rows = Select(devices, options).Select(device =>
-            MakeRow(device, computer, target, enabled, labels, includeInstanceId, format is ReportFormat.Html or ReportFormat.Json)).ToArray();
+            MakeRow(device, computer, target, enabled, labels, includeInstanceId, format is ReportFormat.Html or ReportFormat.Json,
+                uniqueLinks)).ToArray();
         var summary = new Summary(rows.Length,
             rows.Count(row => row.State == DeviceState.MissingDriver), rows.Count(row => row.State == DeviceState.Problem),
             rows.Count(row => row.State == DeviceState.Disabled), rows.Count(row => row.State == DeviceState.Unknown));
@@ -37,7 +40,12 @@ public static class Reports
         {
             ReportFormat.Json => JsonSerializer.Serialize(new
             {
-                SchemaVersion = 2,
+                SchemaVersion = 3,
+                Source = options.Snapshot?.Imported == true ? "imported" : "local",
+                IsComplete = options.Scope == ReportScope.All && options.Snapshot?.IsComplete == true,
+                ScanCompleted = options.Snapshot?.ScanCompleted,
+                OriginalScope = options.Snapshot?.Imported == true ? (ReportScope?)options.Snapshot.EffectiveOriginalScope : null,
+                OriginalAppVersion = options.Snapshot?.Imported == true ? options.Snapshot.EffectiveOriginalVersion : null,
                 AppVersion = options.AppVersion,
                 ScannedAt = options.ScannedAt,
                 options.Scope,
@@ -67,16 +75,18 @@ public static class Reports
     };
 
     private static Row MakeRow(Device device, ComputerInfo computer, SearchTarget target, SearchProvider[] providers,
-        Labels labels, bool includeInstanceId, bool includeSearches)
+        Labels labels, bool includeInstanceId, bool includeSearches, HashSet<string>? uniqueLinks)
     {
         var name = string.IsNullOrWhiteSpace(device.Name) ? labels.T("Неизвестное устройство", "Unknown device") : device.Name;
         var choices = HardwareIds.Options(device.HardwareIds, device.CompatibleIds, device.Name,
             device.Identification?.ModelQuery, computer.ModelQuery);
         var shortened = choices.Where(id => id.Kind is IdKind.WithoutRevision or IdKind.VendorDevice).ToArray();
+        var official = OfficialSupport.Find(device, computer)
+            .Where(site => uniqueLinks?.Add(site.Url) != false).ToArray();
         var searches = new List<SearchGroup>();
         if (includeSearches)
         {
-            var seen = new HashSet<string>(StringComparer.Ordinal);
+            var seen = uniqueLinks ?? new HashSet<string>(StringComparer.Ordinal);
             foreach (var choice in choices.GroupBy(choice => choice.Kind)
                 .SelectMany(group => group.Take(group.Key == IdKind.Full ? 2 : 1)))
             {
@@ -91,8 +101,8 @@ public static class Reports
 
         return new(name, device.Description, device.Manufacturer, device.Class, device.Status.ProblemCode,
             labels.Problem(device.Status), device.Status.State, labels.DiagnosticHint(device), device.HardwareIds,
-            device.CompatibleIds, shortened, device.Identification, OfficialSupport.Find(device, computer),
-            includeInstanceId ? device.InstanceId : null, searches.ToArray());
+            device.CompatibleIds, shortened, device.Identification, official,
+            includeInstanceId && device.InstanceId.Length > 0 ? device.InstanceId : null, searches.ToArray());
     }
 
     private static string Csv(ComputerInfo computer, Row[] rows, bool includeInstanceId, ReportOptions options, SearchTarget target)
@@ -245,11 +255,12 @@ public static class Reports
     }.Where(part => !string.IsNullOrWhiteSpace(part)));
 
     private static string SummaryLine(Summary summary, Labels labels) =>
-        labels.T($"Всего: {summary.Total} · Без драйвера: {summary.MissingDriver} · Другие проблемы: {summary.OtherProblems} · Отключены: {summary.Disabled} · Статус недоступен: {summary.StatusUnavailable}",
-            $"Total: {summary.Total} · Missing driver: {summary.MissingDriver} · Other problems: {summary.OtherProblems} · Disabled: {summary.Disabled} · Status unavailable: {summary.StatusUnavailable}");
+        labels.T($"В отчёте: {summary.Total} · Без драйвера: {summary.MissingDriver} · Другие проблемы: {summary.OtherProblems} · Отключены: {summary.Disabled} · Статус недоступен: {summary.StatusUnavailable}",
+            $"Included devices: {summary.Total} · Missing driver: {summary.MissingDriver} · Other problems: {summary.OtherProblems} · Disabled: {summary.Disabled} · Status unavailable: {summary.StatusUnavailable}");
 
     private static string Metadata(ComputerInfo computer, Labels labels, ReportOptions options, SearchTarget target) =>
         string.Join(" · ", new[] { computer.Windows, computer.Architecture, computer.Manufacturer, computer.Model,
+            options.Snapshot?.Imported == true ? labels.T("Импортированный снимок", "Imported snapshot") : "",
             options.ScannedAt is { } time ? $"{labels.T("Сканирование", "Scanned")} {time:O}" : "",
             $"{labels.T("Целевая ОС и архитектура", "Target OS and architecture")}: " +
                 (target.Display.Length > 0 ? target.Display : labels.T("не указаны", "unspecified"))
