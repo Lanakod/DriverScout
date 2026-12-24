@@ -4,33 +4,20 @@ namespace DriverScout.App;
 
 internal sealed class SearchPanel : TableLayoutPanel
 {
-    private enum Variant { Full, WithoutRevision, VendorDevice, Other }
+    private enum Variant { Full, WithoutRevision, VendorDevice, Compatible, Name }
 
     private readonly Labels _labels;
     private readonly Action<string> _message;
     private readonly string _system;
-    private readonly bool _showFullList;
     private readonly FlowLayoutPanel _variants = Ui.Row(wrap: true);
     private readonly FlowLayoutPanel _providersRow = Ui.Row(wrap: true);
     private readonly FlowLayoutPanel _queryRow = Ui.Row(wrap: true);
-    private readonly ListBox _alternatives = new()
-    {
-        Dock = DockStyle.Fill,
-        IntegralHeight = false,
-        Height = 74,
-        HorizontalScrollbar = true,
-        Font = Ui.IdFont
-    };
-    private readonly TextBox _preview = new()
-    {
-        Dock = DockStyle.Fill,
-        ReadOnly = true,
-        Font = Ui.IdFont,
-        Margin = new(0, 0, 0, 8)
-    };
+    private readonly IdList _ids = new();
+    private readonly Ui.Surface _idField;
     private readonly CheckBox _append;
     private readonly Label _empty = Ui.Label("", Ui.TextStyle.Muted);
     private readonly Button _copyId;
+    private readonly Button? _copyAll;
     private readonly Button _copyLink;
     private readonly ContextMenuStrip _linkMenu = new();
     private readonly ToolTip _tips = new();
@@ -38,16 +25,16 @@ internal sealed class SearchPanel : TableLayoutPanel
     private readonly List<(SearchProvider Provider, Button Button)> _providerButtons = [];
     private IReadOnlyList<SearchId> _options = [];
     private SearchId[] _visible = [];
+    private string[] _originals = [];
     private SearchProvider[] _providers = [];
     private SearchProvider? _defaultProvider;
     private SearchId? _selected;
     private bool _changing;
 
-    internal SearchPanel(Labels labels, ComputerInfo computer, Action<string> message, bool showFullList = true)
+    internal SearchPanel(Labels labels, ComputerInfo computer, Action<string> message, bool copyOriginals = false)
     {
         _labels = labels;
         _message = message;
-        _showFullList = showFullList;
         _system = $"{computer.Windows.Split('·')[0].Trim()} {computer.Architecture.ToLowerInvariant()}";
         Dock = DockStyle.Top;
         ColumnCount = 1;
@@ -58,31 +45,38 @@ internal sealed class SearchPanel : TableLayoutPanel
 
         _empty.Text = T("Для поиска нужен аппаратный идентификатор или название устройства.",
             "A hardware ID or device name is needed to search.");
-        _alternatives.AccessibleName = T("Доступные поисковые идентификаторы", "Available search identifiers");
-        _preview.AccessibleName = T("Поисковый идентификатор", "Search identifier");
+        _ids.AccessibleName = T("Поисковые идентификаторы", "Search identifiers");
+        _idField = Ui.Field(_ids);
         _append = new CheckBox
         {
             AutoSize = true,
             Text = T($"Добавить {_system}", $"Include {_system}"),
-            Margin = new(0, 4, 8, 8)
+            Margin = new(0, 4, 8, 4)
         };
-        _copyId = Ui.Button(T("Копировать ID", "Copy ID"), CopyId, Glyph.Clipboard);
-        _copyLink = Ui.Button(T("Копировать ссылку ▾", "Copy link ▾"), ShowCopyMenu, Glyph.Clipboard);
-        _queryRow.Controls.AddRange([_copyId, _append, _copyLink]);
-
-        _alternatives.SelectedIndexChanged += (_, _) =>
+        _copyId = Ui.Button(T("Копировать ID", "Copy ID"), CopyId, Glyph.Clipboard, compact: true);
+        _copyLink = Ui.Button(T("Копировать ссылку ▾", "Copy link ▾"), ShowCopyMenu, compact: true);
+        _queryRow.Controls.Add(_copyId);
+        if (copyOriginals)
         {
-            if (!_changing && _alternatives.SelectedIndex >= 0)
-                SelectOption(_visible[_alternatives.SelectedIndex]);
+            _copyAll = Ui.Button(T("Все Hardware IDs", "All hardware IDs"), CopyOriginals, compact: true);
+            _queryRow.Controls.Add(_copyAll);
+        }
+        _queryRow.Controls.AddRange([_copyLink, _append]);
+
+        _ids.SelectedIndexChanged += (_, _) =>
+        {
+            if (_changing || _ids.SelectedIndex < 0)
+                return;
+            _selected = _visible[_ids.SelectedIndex];
+            RefreshActions();
         };
         _append.CheckedChanged += (_, _) => RefreshActions();
 
         this.Add(_empty);
         this.Add(_variants);
-        this.Add(_alternatives);
-        this.Add(_preview);
-        this.Add(_queryRow);
+        this.Add(_idField);
         this.Add(_providersRow);
+        this.Add(_queryRow);
         Ui.Wrap(_empty, this);
     }
 
@@ -108,7 +102,7 @@ internal sealed class SearchPanel : TableLayoutPanel
             {
                 if (Link(provider, SelectedValue) is { } url)
                     Ui.Open(this, url.AbsoluteUri, _labels);
-            }, provider.Category == ProviderCategory.Official ? Glyph.Shield : Glyph.External);
+            }, provider.Category == ProviderCategory.Official ? Glyph.Shield : Glyph.External, compact: true);
             _tips.SetToolTip(button, name + "\n" + _labels.Advice);
             _providerButtons.Add((provider, button));
             _providersRow.Controls.Add(button);
@@ -119,7 +113,8 @@ internal sealed class SearchPanel : TableLayoutPanel
 
     internal void SetIds(string[] originals, string[] compatible, string? name, IdKind preferred, string? keep = null)
     {
-        _options = SearchChoices.VisibleOptions(originals, compatible, name);
+        _originals = originals.Where(id => !string.IsNullOrWhiteSpace(id)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        _options = SearchChoices.VisibleOptions(_originals, compatible, name);
         var selected = (keep is null ? null : _options.FirstOrDefault(id => id == _selected)
                 ?? _options.FirstOrDefault(id => id.Value.Equals(keep, StringComparison.OrdinalIgnoreCase)))
             ?? _options.FirstOrDefault(id => id.Kind == preferred)
@@ -132,7 +127,7 @@ internal sealed class SearchPanel : TableLayoutPanel
             foreach (var variant in Enum.GetValues<Variant>().Where(category => _options.Any(id => Category(id.Kind) == category)))
             {
                 var button = Ui.Button(VariantText(variant), () =>
-                    SelectOption(_options.First(option => Category(option.Kind) == variant)));
+                    SelectOption(_options.First(option => Category(option.Kind) == variant)), compact: true);
                 _variantButtons[variant] = button;
                 _variants.Controls.Add(button);
             }
@@ -144,28 +139,22 @@ internal sealed class SearchPanel : TableLayoutPanel
         }
     }
 
-    internal void SelectId(string value, IdKind kind)
-    {
-        var option = _options.FirstOrDefault(id => id.Kind == kind && id.Value.Equals(value, StringComparison.OrdinalIgnoreCase))
-            ?? _options.FirstOrDefault(id => id.Value.Equals(value, StringComparison.OrdinalIgnoreCase));
-        if (option is not null)
-            SelectOption(option);
-    }
-
     private static Variant Category(IdKind kind) => kind switch
     {
         IdKind.Full => Variant.Full,
         IdKind.WithoutRevision => Variant.WithoutRevision,
         IdKind.VendorDevice => Variant.VendorDevice,
-        _ => Variant.Other
+        IdKind.Compatible => Variant.Compatible,
+        _ => Variant.Name
     };
 
     private string VariantText(Variant variant) => variant switch
     {
-        Variant.Full => T("Полный ID", "Full ID"),
+        Variant.Full => "Hardware IDs",
         Variant.WithoutRevision => T("Без REV", "Without REV"),
         Variant.VendorDevice => VendorCaption(),
-        _ => T("Другие ID", "Other IDs")
+        Variant.Compatible => "Compatible IDs",
+        _ => T("Название устройства", "Device name")
     };
 
     private string VendorCaption()
@@ -191,19 +180,18 @@ internal sealed class SearchPanel : TableLayoutPanel
                 button.AccessibleDescription = variant == group ? T("Выбран", "Selected") : "";
             }
 
-            var visible = _options.Where(id => Category(id.Kind) == group).ToArray();
+            var visible = _options.Where(id => Category(id.Kind) == group)
+                .DistinctBy(id => id.Value, StringComparer.OrdinalIgnoreCase).ToArray();
             if (!_visible.SequenceEqual(visible))
             {
                 _visible = visible;
-                Ui.SetListItems(_alternatives, visible.Select(id => $"{_labels.Kind(id.Kind)}  ·  {id.Value}").ToArray());
+                _ids.SetItems(visible.Select(id => id.Value).ToArray());
             }
-            _alternatives.Visible = visible.Length > 1 && (group != Variant.Full || _showFullList) ||
-                group == Variant.Other && visible.Length > 0;
-            _alternatives.SelectedIndex = Array.IndexOf(visible, option);
-            _preview.Text = option?.Value ?? "";
+            _ids.SelectedIndex = option is null ? -1 : Array.FindIndex(_visible, id =>
+                id.Value.Equals(option.Value, StringComparison.OrdinalIgnoreCase));
             _empty.Visible = option is null;
             _variants.Visible = option is not null;
-            _preview.Visible = option is not null;
+            _idField.Visible = option is not null;
             _queryRow.Visible = option is not null;
             _providersRow.Visible = option is not null;
             RefreshActions();
@@ -218,6 +206,12 @@ internal sealed class SearchPanel : TableLayoutPanel
     {
         if (_selected is { Kind: not IdKind.Name } id && Ui.Copy(this, id.Value, _labels))
             _message(T("Идентификатор скопирован.", "Identifier copied."));
+    }
+
+    internal void CopyOriginals()
+    {
+        if (Ui.Copy(this, string.Join(Environment.NewLine, _originals), _labels))
+            _message(T("Аппаратные идентификаторы скопированы.", "Hardware IDs copied."));
     }
 
     internal void CopyLink() => CopyLink(_defaultProvider);
@@ -258,6 +252,8 @@ internal sealed class SearchPanel : TableLayoutPanel
     private void RefreshActions()
     {
         _copyId.Enabled = _selected is { Kind: not IdKind.Name };
+        if (_copyAll is not null)
+            _copyAll.Visible = _originals.Length > 1;
         _copyLink.Enabled = _providers.Any(p => Link(p, SelectedValue) is not null);
         _append.Enabled = _selected is not null && _providers.Length > 0;
         foreach (var (provider, button) in _providerButtons)

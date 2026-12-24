@@ -25,6 +25,7 @@ internal static class Program
                 settings.Theme = Theme.Light;
             if (args.Contains("--fixture-dark", StringComparer.Ordinal))
                 settings.Theme = Theme.Dark;
+            UiTheme.FixtureHighContrast = args.Contains("--fixture-high-contrast", StringComparer.Ordinal);
             if (args.Contains("--fixture-en", StringComparer.Ordinal))
                 settings.Language = "en";
             if (args.Contains("--fixture-ru", StringComparer.Ordinal))

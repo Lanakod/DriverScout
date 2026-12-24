@@ -5,37 +5,27 @@ namespace DriverScout.App;
 internal sealed class DeviceDetails : TableLayoutPanel
 {
     private readonly Labels _labels;
-    private readonly Action<string> _message;
     private readonly Ui.Surface _empty = Ui.Card(16);
-    private readonly Ui.Surface _summary = Ui.Card();
-    private readonly Ui.Surface _identity = Ui.Card();
-    private readonly Ui.Surface _searchCard = Ui.Card();
-    private readonly Ui.Surface _technical = Ui.Card();
+    private readonly Ui.Surface _summary = Ui.Card(10);
+    private readonly Ui.Surface _searchCard = Ui.Card(10);
+    private readonly Ui.Surface _technical = Ui.Card(8);
     private readonly Label _emptyText = Ui.Label("", Ui.TextStyle.Heading);
     private readonly Label _name = Ui.Label("", Ui.TextStyle.Heading);
     private readonly Label _problem = Ui.Label("");
-    private readonly Label _manufacturer = Ui.Label("");
-    private readonly Label _class = Ui.Label("");
-    private readonly Label _description = Ui.Label("");
+    private readonly Label _metadata = Ui.Label("", Ui.TextStyle.Muted);
+    private readonly Label _description = Ui.Label("", Ui.TextStyle.Muted);
+    private readonly Label _hint = Ui.Label("", Ui.TextStyle.Muted);
     private readonly PictureBox _icon = new() { Size = new(28, 28), SizeMode = PictureBoxSizeMode.Zoom, Margin = new(0, 0, 8, 4) };
-    private readonly ListBox _hardware = IdList();
-    private readonly ListBox _compatible = IdList();
-    private readonly Label _noHardware;
-    private readonly Label _noCompatible;
     private readonly SearchPanel _search;
     private readonly TableLayoutPanel _advanced = Ui.Stack();
     private readonly Label[] _techValues;
     private readonly Button _expand;
-    private readonly Button _copySelected;
-    private readonly Button _copyAll;
     private bool _expanded;
-    private bool _updating;
     private Device? _device;
 
     internal DeviceDetails(Labels labels, ComputerInfo computer, Action<string> message)
     {
         _labels = labels;
-        _message = message;
         Dock = DockStyle.Top;
         ColumnCount = 1;
         ColumnStyles.Add(new(SizeType.Percent, 100));
@@ -60,33 +50,17 @@ internal sealed class DeviceDetails : TableLayoutPanel
         _summary.Add(header);
         _summary.Add(_problem);
         Ui.Wrap(_problem, _summary);
-        _summary.Add(Fields([
-            (T("Производитель", "Manufacturer"), _manufacturer),
-            (T("Класс", "Class"), _class),
-            (T("Описание", "Description"), _description)
-        ], _summary));
+        foreach (var label in new[] { _hint, _metadata, _description })
+        {
+            _summary.Add(label);
+            Ui.Wrap(label, _summary);
+        }
 
-        _hardware.AccessibleName = "Hardware IDs";
-        _compatible.AccessibleName = "Compatible IDs";
-        _noHardware = Ui.Label(T("Аппаратные идентификаторы недоступны.", "No hardware IDs are available."), Ui.TextStyle.Muted);
-        _noCompatible = Ui.Label(T("Совместимые идентификаторы недоступны.", "No compatible IDs are available."), Ui.TextStyle.Muted);
-        Ui.Wrap(_noHardware, _identity);
-        Ui.Wrap(_noCompatible, _technical);
-        var actions = Ui.Row(wrap: true);
-        var hardwareTitle = Ui.Label("Hardware IDs", Ui.TextStyle.Heading);
-        hardwareTitle.Margin = new(0, 7, 16, 8);
-        _copySelected = Ui.Button(T("Копировать выбранный", "Copy selected"), () => CopyHardware(false), Glyph.Clipboard);
-        _copyAll = Ui.Button(T("Копировать все", "Copy all"), () => CopyHardware(true));
-        actions.Controls.AddRange([hardwareTitle, _copySelected, _copyAll]);
-        _identity.Add(actions);
-        _identity.Add(_hardware);
-        _identity.Add(_noHardware);
-
-        _search = new(labels, computer, message, showFullList: false);
-        _searchCard.Add(Ui.Label(T("Поиск драйверов", "Driver search"), Ui.TextStyle.Heading));
+        _search = new(labels, computer, message, copyOriginals: true);
+        _searchCard.Add(Ui.Label(T("Идентификаторы и поиск", "IDs and driver search"), Ui.TextStyle.Heading));
         _searchCard.Add(_search);
 
-        _expand = Ui.Button(TechnicalCaption(), ToggleTechnical);
+        _expand = Ui.Button(TechnicalCaption(), ToggleTechnical, compact: true);
         _technical.Add(_expand);
         _advanced.AutoSize = true;
         var names = new[] { "DN Status", "CONFIGRET", "Device Instance ID",
@@ -94,26 +68,10 @@ internal sealed class DeviceDetails : TableLayoutPanel
             T("Версия драйвера", "Driver version"), "INF" };
         _techValues = names.Select(_ => Ui.Label("")).ToArray();
         _advanced.Add(Fields(names.Zip(_techValues).ToArray(), _technical));
-        _advanced.Add(Ui.Label("Compatible IDs"));
-        _advanced.Add(_compatible);
-        _advanced.Add(_noCompatible);
         _technical.Add(_advanced);
-
-        _hardware.SelectedIndexChanged += (_, _) =>
-        {
-            _copySelected.Enabled = _hardware.SelectedIndex >= 0;
-            if (!_updating && _hardware.SelectedItem is string id)
-                _search.SelectId(id, IdKind.Full);
-        };
-        _compatible.SelectedIndexChanged += (_, _) =>
-        {
-            if (!_updating && _compatible.SelectedItem is string id)
-                _search.SelectId(id, IdKind.Compatible);
-        };
 
         this.Add(_empty);
         this.Add(_summary);
-        this.Add(_identity);
         this.Add(_searchCard);
         this.Add(_technical);
         _advanced.Visible = false;
@@ -129,16 +87,6 @@ internal sealed class DeviceDetails : TableLayoutPanel
     private string TechnicalCaption() => _expanded
         ? T("▾ Технические сведения", "▾ Technical details")
         : T("▸ Технические сведения", "▸ Technical details");
-
-    private static ListBox IdList() => new()
-    {
-        Dock = DockStyle.Fill,
-        IntegralHeight = false,
-        Height = 48,
-        HorizontalScrollbar = true,
-        Font = Ui.IdFont,
-        Margin = new(0, 0, 0, 8)
-    };
 
     private static TableLayoutPanel Fields((string Key, Label Value)[] fields, Control container)
     {
@@ -185,11 +133,10 @@ internal sealed class DeviceDetails : TableLayoutPanel
         var keepId = keepSearch ? _search.SelectedValue : null;
         _device = device;
         SuspendLayout();
-        _updating = true;
         try
         {
             _empty.Visible = device is null;
-            _summary.Visible = _identity.Visible = _searchCard.Visible = _technical.Visible = device is not null;
+            _summary.Visible = _searchCard.Visible = _technical.Visible = device is not null;
             if (device is null)
             {
                 _emptyText.Text = empty;
@@ -203,21 +150,12 @@ internal sealed class DeviceDetails : TableLayoutPanel
                 : _labels.Problem(device.Status);
             _problem.ForeColor = UiTheme.Status(device.Status.State);
             UpdateIcon(device);
-            _manufacturer.Text = Available(device.Manufacturer);
-            _class.Text = Available(device.Class);
-            _description.Text = Available(device.Description);
-
-            Ui.SetListItems(_hardware, device.HardwareIds);
-            Ui.SetListItems(_compatible, device.CompatibleIds);
-            _hardware.Visible = _copyAll.Visible = _copySelected.Visible = device.HardwareIds.Length > 0;
-            _compatible.Visible = device.CompatibleIds.Length > 0;
-            _noHardware.Visible = device.HardwareIds.Length == 0;
-            _noCompatible.Visible = device.CompatibleIds.Length == 0;
-            if (device.HardwareIds.Length > 0)
-            {
-                var matching = Array.FindIndex(device.HardwareIds, id => id.Equals(keepId, StringComparison.OrdinalIgnoreCase));
-                _hardware.SelectedIndex = Math.Max(0, matching);
-            }
+            _hint.Text = _labels.DiagnosticHint(device) ?? "";
+            _hint.Visible = _hint.Text.Length > 0;
+            _metadata.Text = $"{T("Производитель", "Manufacturer")}: {Available(device.Manufacturer)}  ·  {T("Класс", "Class")}: {Available(device.Class)}";
+            _description.Text = device.Description.Trim();
+            _description.Visible = _description.Text.Length > 0 &&
+                !_description.Text.Equals(device.Name.Trim(), StringComparison.OrdinalIgnoreCase);
 
             var status = device.Status;
             _techValues[0].Text = Available(status.Result == 0 ? $"0x{status.Flags:X8}" : null);
@@ -231,35 +169,13 @@ internal sealed class DeviceDetails : TableLayoutPanel
         }
         finally
         {
-            _updating = false;
             ResumeLayout(true);
         }
     }
 
-    internal void CopySelected()
-    {
-        if (_device is null)
-            return;
-        if (_hardware.Focused)
-            CopyHardware(false);
-        else if (_compatible.Focused && _compatible.SelectedItem is string id)
-        {
-            if (Ui.Copy(this, id, _labels))
-                _message(T("Идентификатор скопирован.", "Identifier copied."));
-        }
-        else
-            _search.CopyId();
-    }
+    internal void CopySelected() => _search.CopyId();
 
-    internal void CopyHardware(bool all)
-    {
-        if (_device is null)
-            return;
-        var value = all ? string.Join(Environment.NewLine, _device.HardwareIds) : _hardware.SelectedItem as string;
-        if (Ui.Copy(this, value, _labels))
-            _message(all ? T("Аппаратные идентификаторы скопированы.", "Hardware IDs copied.") :
-                T("Идентификатор скопирован.", "Identifier copied."));
-    }
+    internal void CopyHardware() => _search.CopyOriginals();
 
     internal void CopyLink() => _search.CopyLink();
 
