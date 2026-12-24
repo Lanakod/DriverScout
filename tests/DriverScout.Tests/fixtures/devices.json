@@ -23,6 +23,16 @@
     "status": { "result": 0, "flags": 1024, "code": 43 }
   },
   {
+    "friendlyName": "Unknown USB Device",
+    "description": "Unknown USB Device",
+    "manufacturer": "",
+    "class": "USB",
+    "instanceId": "TEST\\USB\\DESCRIPTOR-FAILURE",
+    "hardwareIds": ["USB\\DEVICE_DESCRIPTOR_FAILURE"],
+    "compatibleIds": ["USB\\UNKNOWN"],
+    "status": { "result": 0, "flags": 1024, "code": 43 }
+  },
+  {
     "friendlyName": "",
     "description": "Disabled ACPI test device",
     "manufacturer": "",

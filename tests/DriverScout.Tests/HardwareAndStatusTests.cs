@@ -85,10 +85,10 @@ public sealed class HardwareAndStatusTests
     {
         using var input = File.OpenRead(Path.Combine(AppContext.BaseDirectory, "fixtures", "devices.json"));
         var devices = JsonSerializer.Deserialize<Device[]>(input, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
-        Assert.Equal(2, devices.Count(d => d.Status.Matches(DeviceFilter.Actionable)));
+        Assert.Equal(3, devices.Count(d => d.Status.Matches(DeviceFilter.Actionable)));
         Assert.Single(devices, d => d.Status.Matches(DeviceFilter.MissingDriver));
         Assert.Single(devices, d => d.Status.Matches(DeviceFilter.Disabled));
-        Assert.Equal(3, devices.Count(d => d.Status.Matches(DeviceFilter.AllProblems)));
+        Assert.Equal(4, devices.Count(d => d.Status.Matches(DeviceFilter.AllProblems)));
         Assert.Equal(DeviceState.Unknown, devices[^1].Status.State);
     }
 }
