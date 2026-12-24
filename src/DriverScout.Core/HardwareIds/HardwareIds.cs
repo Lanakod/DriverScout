@@ -2,13 +2,16 @@ using System.Text.RegularExpressions;
 
 namespace DriverScout.Core;
 
-public enum IdKind { Full, WithoutRevision, VendorDevice, Compatible, Name }
-public sealed record SearchId(string Value, IdKind Kind);
+public enum IdKind { Full, WithoutRevision, VendorDevice, Compatible, Name, Model, Computer }
+public sealed record SearchId(string Value, IdKind Kind)
+{
+    public bool IsHardwareIdentifier => Kind is IdKind.Full or IdKind.WithoutRevision or IdKind.VendorDevice or IdKind.Compatible;
+}
 
 public static partial class HardwareIds
 {
     public static IReadOnlyList<SearchId> Options(IEnumerable<string> hardwareIds,
-        IEnumerable<string>? compatibleIds = null, string? name = null)
+        IEnumerable<string>? compatibleIds = null, string? name = null, string? model = null, string? computer = null)
     {
         var result = new List<SearchId>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -35,6 +38,10 @@ public static partial class HardwareIds
 
         if (originals.Length == 0 && name is not null)
             Add(name, IdKind.Name);
+        if (model is not null)
+            Add(model, IdKind.Model);
+        if (computer is not null)
+            Add(computer, IdKind.Computer);
 
         return result;
     }
@@ -62,19 +69,24 @@ public static partial class HardwareIds
         var pci = Pci().Match(id);
         if (pci.Success)
             return (PciRevision().Replace(id, ""), pci.Value);
-        var usb = Usb().Match(id);
-        return usb.Success ? (UsbRevision().Replace(id, ""), usb.Value) : null;
+        var match = UsbOrHid().Match(id);
+        if (!match.Success)
+            match = HdAudio().Match(id);
+        return match.Success ? (FourDigitRevision().Replace(id, ""), match.Value) : null;
     }
 
     [GeneratedRegex(@"^PCI\\VEN_[0-9A-F]{4}&DEV_[0-9A-F]{4}(?=&|$)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Pci();
 
-    [GeneratedRegex(@"^USB\\VID_[0-9A-F]{4}&PID_[0-9A-F]{4}(?=&|$)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
-    private static partial Regex Usb();
+    [GeneratedRegex(@"^(?:USB|HID)\\VID_[0-9A-F]{4}&PID_[0-9A-F]{4}(?=&|$)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex UsbOrHid();
+
+    [GeneratedRegex(@"^HDAUDIO\\FUNC_[0-9A-F]{2}&VEN_[0-9A-F]{4}&DEV_[0-9A-F]{4}(?=&|$)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex HdAudio();
 
     [GeneratedRegex(@"&REV_[0-9A-F]{2}(?=&|$)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex PciRevision();
 
     [GeneratedRegex(@"&REV_[0-9A-F]{4}(?=&|$)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
-    private static partial Regex UsbRevision();
+    private static partial Regex FourDigitRevision();
 }

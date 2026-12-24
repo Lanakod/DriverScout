@@ -20,7 +20,7 @@ internal static class Program
 #if DEBUG
         if (args.Contains("--fixture", StringComparer.Ordinal))
         {
-            computer = new("Windows 11 · 10.0.26300", "X64", "Example OEM", "Workstation");
+            computer = new("Windows 11 · 10.0.26300", "X64", "Lenovo", "Example Workstation");
             if (args.Contains("--fixture-light", StringComparer.Ordinal))
                 settings.Theme = Theme.Light;
             if (args.Contains("--fixture-dark", StringComparer.Ordinal))

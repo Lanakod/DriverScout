@@ -3,15 +3,25 @@ using DriverScout.Core;
 
 namespace DriverScout.App;
 
-internal enum Glyph { Chip, Network, Usb, Display, Audio, Shield, Search, External, Clipboard, Refresh, Export, Settings, Info }
+internal enum Glyph { Chip, Network, Ethernet, Usb, Display, Audio, Shield, Search, External, Clipboard, Refresh, Export, Settings, Info }
 
 internal static class Glyphs
 {
-    internal static Glyph Device(string deviceClass)
+    internal static Glyph Device(Device device)
     {
-        return deviceClass.ToUpperInvariant() switch
+        if (device.Class.Equals("Net", StringComparison.OrdinalIgnoreCase))
         {
-            "NET" or "BLUETOOTH" => Glyph.Network,
+            var name = device.Name;
+            if (new[] { "Wi-Fi", "WiFi", "WLAN", "Wireless LAN", "802.11" }
+                .Any(marker => name.Contains(marker, StringComparison.OrdinalIgnoreCase)))
+                return Glyph.Network;
+            if (name.Contains("Ethernet", StringComparison.OrdinalIgnoreCase) ||
+                device.CompatibleIds.Any(id => id.StartsWith(@"PCI\CC_0200", StringComparison.OrdinalIgnoreCase)))
+                return Glyph.Ethernet;
+        }
+
+        return device.Class.ToUpperInvariant() switch
+        {
             "USB" or "USBDEVICE" or "HIDCLASS" => Glyph.Usb,
             "DISPLAY" or "MONITOR" => Glyph.Display,
             "MEDIA" or "AUDIOENDPOINT" => Glyph.Audio,
@@ -34,6 +44,11 @@ internal static class Glyphs
                 graphics.DrawArc(pen, 1, 2, 14, 11, 222, 96);
                 graphics.DrawArc(pen, 4, 6, 8, 6, 220, 100);
                 graphics.DrawEllipse(pen, 7, 11, 2, 2);
+                break;
+            case Glyph.Ethernet:
+                graphics.DrawRectangle(pen, 2, 4, 12, 8);
+                Line(new(5, 4), new(5, 7), new(11, 7), new(11, 4));
+                Line(new(6, 12), new(6, 14), new(10, 14), new(10, 12));
                 break;
             case Glyph.Usb:
                 Line(new(8, 14), new(8, 2), new(6, 4));

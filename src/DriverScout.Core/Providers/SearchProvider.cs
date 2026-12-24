@@ -1,5 +1,8 @@
 namespace DriverScout.Core;
 
+[Flags]
+public enum SearchCapability { Identifier = 1, Text = 2, Target = 4, Model = 8 }
+
 public enum ProviderCategory { Search, Official, ThirdParty }
 public sealed record SearchProvider(string Key, string Name, string Template, ProviderCategory Category,
     bool Enabled = true, int Order = 0)
@@ -14,6 +17,23 @@ public sealed record SearchProvider(string Key, string Name, string Template, Pr
         new("catalog", "Microsoft Update Catalog", "https://www.catalog.update.microsoft.com/Search.aspx?q={id}",
             ProviderCategory.Official, Order: 60)
     ]);
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public SearchCapability Capabilities => Key is "catalog" or "driver-ru"
+        ? SearchCapability.Identifier
+        : SearchCapability.Identifier | SearchCapability.Text | SearchCapability.Target | SearchCapability.Model;
+
+    public Uri? BuildSearch(SearchId query, SearchTarget target)
+    {
+        if (string.IsNullOrWhiteSpace(query.Value))
+            return null;
+        var required = query.IsHardwareIdentifier ? SearchCapability.Identifier :
+            query.Kind is IdKind.Model or IdKind.Computer ? SearchCapability.Model : SearchCapability.Text;
+        if ((Capabilities & required) == 0)
+            return null;
+        return Build((Capabilities & SearchCapability.Target) != 0 && target.Display.Length > 0
+            ? $"{query.Value} {target.Display}" : query.Value);
+    }
 
     public Uri? Build(string query)
     {

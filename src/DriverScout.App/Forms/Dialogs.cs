@@ -29,7 +29,7 @@ internal sealed class ManualForm : Form
             MaxLength = 100_000
         };
         var status = Ui.Label("", Ui.TextStyle.Muted);
-        _search = new SearchPanel(labels, computer, text => status.Text = text);
+        _search = new SearchPanel(labels, computer, text => status.Text = text, manual: true);
         _search.SetProviders(settings);
         _copyLinks = Ui.Button(labels.T("Копировать все ссылки", "Copy all links"), () => _search.CopyLinks(_ids), Glyph.Clipboard, Ui.ButtonStyle.Primary);
         _copyLinks.Enabled = false;
@@ -64,18 +64,29 @@ internal sealed class ManualForm : Form
 internal sealed class ExportOptions : Form
 {
     private readonly CheckBox _instance;
+    private readonly ComboBox _scope;
     public bool IncludeInstance => _instance.Checked;
+    public ReportScope Scope => Ui.Value(_scope, ReportScope.Actionable);
 
     public ExportOptions(Labels labels)
     {
-        Text = labels.T("Экспорт проблемных устройств", "Export problem devices");
+        Text = labels.T("Экспорт отчёта", "Export report");
         AutoScaleMode = AutoScaleMode.Dpi;
         StartPosition = FormStartPosition.CenterParent;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         MinimizeBox = false;
         ShowInTaskbar = false;
-        Size = new(560, 224);
+        Size = new(560, 286);
+        _scope = Ui.Combo(labels.T("Область отчёта", "Report scope"));
+        Ui.Choices(_scope, Enum.GetValues<ReportScope>(), scope => scope switch
+        {
+            ReportScope.MissingDriver => labels.T("Только без драйвера", "Missing drivers only"),
+            ReportScope.AllProblems => labels.Filter(DeviceFilter.AllProblems),
+            ReportScope.CurrentFilter => labels.T("Устройства текущего фильтра", "Currently displayed devices"),
+            ReportScope.All => labels.Filter(DeviceFilter.All),
+            _ => labels.Filter(DeviceFilter.Actionable)
+        }, ReportScope.Actionable);
         _instance = new CheckBox
         {
             AutoSize = true,
@@ -89,6 +100,8 @@ internal sealed class ExportOptions : Form
         buttons.Controls.AddRange([ok, cancel]);
         var body = Ui.Card(16);
         body.Add(Ui.Label(Text, Ui.TextStyle.Heading));
+        body.Add(Ui.Label(_scope.AccessibleName!));
+        body.Add(_scope);
         body.Add(_instance);
         var hint = Ui.Label(labels.T("Идентификаторы экземпляров могут содержать серийные номера.",
             "Instance IDs may contain device serial numbers."), Ui.TextStyle.Muted);

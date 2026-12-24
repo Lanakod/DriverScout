@@ -14,23 +14,25 @@ public sealed class Labels(string? language)
         _ => T("Статус неизвестен", "Status unavailable")
     };
 
-    public string Problem(DeviceStatus status) => status.ProblemCode switch
-    {
-        1 => T("Устройство неправильно настроено", "Device is incorrectly configured"),
-        10 => T("Запуск устройства невозможен", "Device cannot start"),
-        18 => T("Требуется переустановка драйвера", "Reinstall the driver"),
-        19 => T("Ошибка конфигурации", "Configuration error"),
-        22 => T("Устройство отключено", "Device is disabled"),
-        28 => T("Драйвер не установлен", "Driver is not installed"),
-        31 => T("Windows не может загрузить драйверы", "Windows cannot load the required drivers"),
-        32 => T("Служба драйвера отключена", "Driver service is disabled"),
-        37 => T("Ошибка инициализации драйвера", "Driver initialization failed"),
-        39 => T("Ошибка загрузки драйвера", "Driver could not be loaded"),
-        43 => T("Устройство сообщило об ошибке", "Device reported a problem"),
-        52 => T("Ошибка проверки цифровой подписи", "Digital signature verification failed"),
-        uint code => T($"Ошибка устройства Windows {code}", $"Windows device problem {code}"),
-        _ => State(status.State)
-    };
+    public string Problem(DeviceStatus status) => status.Disappeared
+        ? T("Устройство исчезло при сканировании", "Device disappeared during the scan")
+        : status.ProblemCode switch
+        {
+            1 => T("Устройство неправильно настроено", "Device is incorrectly configured"),
+            10 => T("Запуск устройства невозможен", "Device cannot start"),
+            18 => T("Требуется переустановка драйвера", "Reinstall the driver"),
+            19 => T("Ошибка конфигурации", "Configuration error"),
+            22 => T("Устройство отключено", "Device is disabled"),
+            28 => T("Драйвер не установлен", "Driver is not installed"),
+            31 => T("Windows не может загрузить драйверы", "Windows cannot load the required drivers"),
+            32 => T("Служба драйвера отключена", "Driver service is disabled"),
+            37 => T("Ошибка инициализации драйвера", "Driver initialization failed"),
+            39 => T("Ошибка загрузки драйвера", "Driver could not be loaded"),
+            43 => T("Устройство сообщило об ошибке", "Device reported a problem"),
+            52 => T("Ошибка проверки цифровой подписи", "Digital signature verification failed"),
+            uint code => T($"Ошибка устройства Windows {code}", $"Windows device problem {code}"),
+            _ => State(status.State)
+        };
 
     public string? DiagnosticHint(Device device)
     {
@@ -65,6 +67,7 @@ public sealed class Labels(string? language)
         DeviceFilter.MissingDriver => State(DeviceState.MissingDriver),
         DeviceFilter.AllProblems => T("Все проблемные", "All problem devices"),
         DeviceFilter.Disabled => T("Отключённые", "Disabled devices"),
+        DeviceFilter.Unknown => T("Статус недоступен", "Status unavailable"),
         _ => T("Все устройства", "All devices")
     };
 
@@ -74,6 +77,8 @@ public sealed class Labels(string? language)
         IdKind.WithoutRevision => T("Без ревизии", "Without revision"),
         IdKind.VendorDevice => T("Производитель и устройство", "Vendor and device"),
         IdKind.Compatible => "Compatible ID",
+        IdKind.Model => T("Модель из базы", "Database model"),
+        IdKind.Computer => T("Модель компьютера", "Computer model"),
         _ => T("Название устройства", "Device name")
     };
 

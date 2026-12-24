@@ -5,6 +5,8 @@ namespace DriverScout.App;
 internal sealed class DeviceDetails : TableLayoutPanel
 {
     private readonly Labels _labels;
+    private readonly ComputerInfo _computer;
+    private readonly Action<string> _message;
     private readonly Ui.Surface _empty = Ui.Card(16);
     private readonly Ui.Surface _summary = Ui.Card(10);
     private readonly Ui.Surface _searchCard = Ui.Card(10);
@@ -15,6 +17,10 @@ internal sealed class DeviceDetails : TableLayoutPanel
     private readonly Label _metadata = Ui.Label("", Ui.TextStyle.Muted);
     private readonly Label _description = Ui.Label("", Ui.TextStyle.Muted);
     private readonly Label _hint = Ui.Label("", Ui.TextStyle.Muted);
+    private readonly Label _identity = Ui.Label("");
+    private readonly Label _identitySource = Ui.Label("", Ui.TextStyle.Muted);
+    private readonly Label _propertyIssues = Ui.Label("", Ui.TextStyle.Muted);
+    private readonly FlowLayoutPanel _support = Ui.Row(wrap: true);
     private readonly PictureBox _icon = new() { Size = new(28, 28), SizeMode = PictureBoxSizeMode.Zoom, Margin = new(0, 0, 8, 4) };
     private readonly SearchPanel _search;
     private readonly TableLayoutPanel _advanced = Ui.Stack();
@@ -26,6 +32,8 @@ internal sealed class DeviceDetails : TableLayoutPanel
     internal DeviceDetails(Labels labels, ComputerInfo computer, Action<string> message)
     {
         _labels = labels;
+        _computer = computer;
+        _message = message;
         Dock = DockStyle.Top;
         ColumnCount = 1;
         ColumnStyles.Add(new(SizeType.Percent, 100));
@@ -50,7 +58,7 @@ internal sealed class DeviceDetails : TableLayoutPanel
         _summary.Add(header);
         _summary.Add(_problem);
         Ui.Wrap(_problem, _summary);
-        foreach (var label in new[] { _hint, _metadata, _description })
+        foreach (var label in new[] { _hint, _metadata, _description, _identity, _identitySource })
         {
             _summary.Add(label);
             Ui.Wrap(label, _summary);
@@ -59,15 +67,21 @@ internal sealed class DeviceDetails : TableLayoutPanel
         _search = new(labels, computer, message, copyOriginals: true);
         _searchCard.Add(Ui.Label(T("Идентификаторы и поиск", "IDs and driver search"), Ui.TextStyle.Heading));
         _searchCard.Add(_search);
+        _searchCard.Add(_support);
 
         _expand = Ui.Button(TechnicalCaption(), ToggleTechnical, compact: true);
-        _technical.Add(_expand);
+        var technicalActions = Ui.Row(wrap: true);
+        technicalActions.Controls.AddRange([_expand, Ui.Button(T("Копировать диагностику", "Copy diagnostics"),
+            CopyDiagnostics, Glyph.Clipboard, compact: true)]);
+        _technical.Add(technicalActions);
         _advanced.AutoSize = true;
         var names = new[] { "DN Status", "CONFIGRET", "Device Instance ID",
             T("Ключ драйвера", "Driver key"), T("Поставщик драйвера", "Driver provider"),
             T("Версия драйвера", "Driver version"), "INF" };
         _techValues = names.Select(_ => Ui.Label("")).ToArray();
         _advanced.Add(Fields(names.Zip(_techValues).ToArray(), _technical));
+        Ui.Wrap(_propertyIssues, _technical);
+        _advanced.Add(_propertyIssues);
         _technical.Add(_advanced);
 
         this.Add(_empty);
@@ -165,12 +179,69 @@ internal sealed class DeviceDetails : TableLayoutPanel
             _techValues[4].Text = Available(device.DriverProvider);
             _techValues[5].Text = Available(device.DriverVersion);
             _techValues[6].Text = Available(device.DriverInf);
-            _search.SetIds(device.HardwareIds, device.CompatibleIds, device.Name, preferred, keepId);
+            _propertyIssues.Text = PropertyIssues(device);
+            _propertyIssues.Visible = _propertyIssues.Text.Length > 0;
+            UpdateIdentification(device);
+            _search.SetIds(device.HardwareIds, device.CompatibleIds, device.Name, preferred, keepId,
+                device.Identification?.ModelQuery, _computer.ModelQuery);
         }
         finally
         {
             ResumeLayout(true);
         }
+    }
+
+    private void UpdateIdentification(Device device)
+    {
+        var match = device.Identification;
+        _identity.Text = match is null ? "" : T("Совпадение базы", "Database match") + ": " +
+            string.Join(" · ", new[] { match.Vendor, match.Model, match.Subsystem }.Where(s => !string.IsNullOrWhiteSpace(s)));
+        _identitySource.Text = match is null ? "" : string.Join(" · ", new[] {
+            match.Source, match.Snapshot, $"Vendor ID {match.VendorId}",
+            match.DeviceId is { } id ? $"Device ID {id}" : null,
+            match.SubsystemId is { } sub ? $"SUBSYS {sub}" : null
+        }.Where(s => !string.IsNullOrWhiteSpace(s)));
+        _identity.Visible = _identitySource.Visible = match is not null;
+        Ui.DisposeChildren(_support);
+        foreach (var site in OfficialSupport.Find(device, _computer))
+        {
+            var label = site.Scope == SupportScope.Computer ? T("Поддержка OEM", "OEM support") :
+                T("Поддержка компонента", "Component support");
+            _support.Controls.Add(Ui.Button($"{label} · {site.Name}", () => Ui.Open(this, site.Url, _labels),
+                Glyph.Shield, compact: true));
+        }
+        _support.Visible = _support.Controls.Count > 0;
+    }
+
+    private string PropertyIssues(Device device)
+    {
+        return string.Join(Environment.NewLine, device.PropertyIssues.Select(issue =>
+        {
+            var state = issue.State switch
+            {
+                PropertyReadState.Missing => T("свойство отсутствует", "property missing"),
+                PropertyReadState.DeviceGone => T("устройство исчезло", "device disappeared"),
+                PropertyReadState.InvalidType => T("неверный тип свойства", "unexpected property type"),
+                PropertyReadState.InvalidData => T("неверные данные свойства", "invalid property data"),
+                _ => T("ошибка Windows API", "Windows API error")
+            };
+            return $"{issue.Property}: {state}" + (issue.Error != 0 ? $" (0x{issue.Error:X8})" : "");
+        }));
+    }
+
+    private void CopyDiagnostics()
+    {
+        if (_device is not { } device)
+            return;
+        var status = device.Status;
+        var text = string.Join(Environment.NewLine, new[] {
+            $"DriverScout {Program.Version}", device.Name, _problem.Text, $"CONFIGRET 0x{status.Result:X8}",
+            status.Result == 0 ? $"DN Status 0x{status.Flags:X8}" : "", _identitySource.Text,
+            string.Join(Environment.NewLine, device.HardwareIds), string.Join(Environment.NewLine, device.CompatibleIds),
+            device.DriverProvider, device.DriverVersion, device.DriverInf, PropertyIssues(device)
+        }.Where(s => !string.IsNullOrWhiteSpace(s)));
+        if (Ui.Copy(this, text, _labels))
+            _message(T("Диагностика скопирована.", "Diagnostics copied."));
     }
 
     internal void CopySelected() => _search.CopyId();
@@ -191,7 +262,7 @@ internal sealed class DeviceDetails : TableLayoutPanel
     private void UpdateIcon(Device device)
     {
         _icon.Image?.Dispose();
-        _icon.Image = Glyphs.Image(Glyphs.Device(device.Class), UiTheme.Status(device.Status.State), Ui.Dip(this, 24));
+        _icon.Image = Glyphs.Image(Glyphs.Device(device), UiTheme.Status(device.Status.State), Ui.Dip(this, 24));
     }
 
     protected override void Dispose(bool disposing)

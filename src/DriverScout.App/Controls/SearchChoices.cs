@@ -4,9 +4,10 @@ namespace DriverScout.App;
 
 internal static class SearchChoices
 {
-    internal static IReadOnlyList<SearchId> VisibleOptions(string[] hardware, string[] compatible, string? name)
+    internal static IReadOnlyList<SearchId> VisibleOptions(string[] hardware, string[] compatible, string? name,
+        string? model = null, string? computer = null)
     {
-        var options = HardwareIds.Options(hardware, compatible, name);
+        var options = HardwareIds.Options(hardware, compatible, name, model, computer);
         var compatibleAliases = compatible.Where(id => !string.IsNullOrWhiteSpace(id))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .Where(id => !options.Any(option => option.Kind == IdKind.Compatible &&
