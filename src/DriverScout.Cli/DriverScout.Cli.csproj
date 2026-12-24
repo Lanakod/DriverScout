@@ -5,6 +5,7 @@
     <AssemblyName>DriverScout-cli</AssemblyName>
     <Product>DriverScout</Product>
     <Description>DriverScout Command-Line Diagnostics</Description>
+    <AssemblyTitle>DriverScout Command-Line Diagnostics</AssemblyTitle>
     <PublishSingleFile Condition="'$(RuntimeIdentifier)' != ''">true</PublishSingleFile>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <EnableCompressionInSingleFile Condition="'$(SelfContained)' == 'true'">true</EnableCompressionInSingleFile>
