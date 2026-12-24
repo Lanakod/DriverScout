@@ -1,0 +1,11 @@
+{
+  "computer": { "windows": "Windows 10 · 10.0.19045", "architecture": "X64", "manufacturer": "Dell Inc.", "model": "Test PC" },
+  "devices": [
+    {
+      "name": "Ethernet controller", "description": "PCI example", "manufacturer": "", "class": "Net",
+      "problemCode": 28, "problem": "Driver is not installed",
+      "hardwareIds": ["PCI\\VEN_8086&DEV_15F3&SUBSYS_00038086&REV_01"], "compatibleIds": ["PCI\\CC_0200"],
+      "links": [{"name": "Google", "url": "https://www.google.com/search?q=example"}]
+    }
+  ]
+}
