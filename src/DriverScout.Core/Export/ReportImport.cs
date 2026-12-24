@@ -2,14 +2,6 @@ using System.Text.Json;
 
 namespace DriverScout.Core;
 
-public sealed record DiagnosticSnapshot(ComputerInfo Computer, IReadOnlyList<Device> Devices, ReportScope Scope,
-    bool IsComplete, bool? ScanCompleted, DateTimeOffset? ScannedAt, string? AppVersion, bool Imported = false,
-    ReportScope? OriginalScope = null, string? OriginalAppVersion = null, int? SchemaVersion = null)
-{
-    public ReportScope EffectiveOriginalScope => OriginalScope ?? Scope;
-    public string? EffectiveOriginalVersion => OriginalScope is null ? AppVersion : OriginalAppVersion;
-}
-
 public enum ImportFailure { Size, Limit, Format, Version }
 
 public sealed class ReportImportException(ImportFailure failure) : Exception(failure.ToString())
@@ -37,13 +29,15 @@ public static class ReportImport
     private const int MaxTokens = 1_000_000;
 
     private sealed record DeviceRow(string Name, string Description, string Manufacturer, string Class, string InstanceId,
-        string[] HardwareIds, string[] CompatibleIds, uint? ProblemCode, DeviceState State)
+        string[] HardwareIds, string[] CompatibleIds, DeviceStatus Status, string? DriverKey, string? DriverProvider,
+        string? DriverVersion, string? DriverInf, PropertyIssue[]? PropertyIssues)
     {
         internal Device ToDevice() =>
             new(Name, Description, Manufacturer, Class, InstanceId, HardwareIds, CompatibleIds,
-                DeviceStatus.FromReport(State, ProblemCode))
+                Status, DriverKey, DriverProvider, DriverVersion, DriverInf)
             {
-                Identification = HardwareCatalog.Default.Identify(HardwareIds)
+                Identification = HardwareCatalog.Default.Identify(HardwareIds),
+                PropertyIssues = PropertyIssues
             };
     }
 
@@ -141,25 +135,34 @@ public static class ReportImport
         foreach (var row in rows.EnumerateArray())
         {
             cancellation.ThrowIfCancellationRequested();
-            devices[index++] = ReadDevice(row).ToDevice();
+            devices[index++] = ReadDevice(row, version).ToDevice();
         }
 
         var complete = scope == ReportScope.All &&
             (version == 2 || (declaredComplete == true && completed == true && originalScope is null or ReportScope.All));
+        var failure = version == 3 ? ReadFailure(root) : null;
         return new(computer, devices, scope, complete, completed, date, OptionalText(root, "appVersion"),
-            Imported: true, originalScope, version == 3 ? OptionalText(root, "originalAppVersion") : null, version);
+            Imported: true, originalScope, version == 3 ? OptionalText(root, "originalAppVersion") : null, version, failure);
     }
 
-    private static DeviceRow ReadDevice(JsonElement row)
+    private static FailedScan? ReadFailure(JsonElement root)
+    {
+        if (!root.TryGetProperty("failedAttempt", out var value) || value.ValueKind == JsonValueKind.Null)
+            return null;
+        var timestamp = Required(value, "attemptedAt", JsonValueKind.String);
+        if (!timestamp.TryGetDateTimeOffset(out var attemptedAt))
+            throw Invalid();
+        var reason = ReadEnum<ScanFailureReason>(value, "reason") ?? throw Invalid();
+        return new(attemptedAt, reason, Int32(value, "errorCode"));
+    }
+
+    private static DeviceRow ReadDevice(JsonElement row, int version)
     {
         Required(row, "name", JsonValueKind.String);
-        uint? problemCode = null;
-        if (row.TryGetProperty("problemCode", out var code) && code.ValueKind != JsonValueKind.Null)
-        {
-            if (!code.TryGetUInt32(out var number))
-                throw Invalid();
-            problemCode = number;
-        }
+        var problemCode = UInt32(row, "problemCode");
+        var result = version == 3 ? UInt32(row, "configRet") : null;
+        var flags = version == 3 ? UInt32(row, "dnStatus") : null;
+        var disappeared = version == 3 ? Boolean(row, "disappeared") : null;
 
         var implied = problemCode switch
         {
@@ -169,13 +172,44 @@ public static class ReportImport
             _ => DeviceState.Unknown
         };
         var state = ReadEnum<DeviceState>(row, "state") ?? implied;
-        if (problemCode.HasValue && state != implied)
+        if ((problemCode.HasValue && state != implied) ||
+            ((disappeared == true || result is > 0) && state != DeviceState.Unknown))
             throw Invalid();
 
         return new(ReadText(row, "name"), ReadText(row, "description"), ReadText(row, "manufacturer"),
             ReadText(row, "class"), ReadText(row, "instanceId"), ReadIds(row, "hardwareIds", required: true),
-            ReadIds(row, "compatibleIds"), problemCode, state);
+            ReadIds(row, "compatibleIds"), DeviceStatus.FromReport(state, problemCode, result, flags, disappeared),
+            version == 3 ? NullableText(row, "driverKey") : null,
+            version == 3 ? NullableText(row, "driverProvider") : null,
+            version == 3 ? NullableText(row, "driverVersion") : null,
+            version == 3 ? NullableText(row, "driverInf") : null,
+            version == 3 ? ReadIssues(row) : null);
     }
+
+    private static PropertyIssue[]? ReadIssues(JsonElement row)
+    {
+        if (!row.TryGetProperty("propertyIssues", out var values) || values.ValueKind == JsonValueKind.Null)
+            return null;
+        if (values.ValueKind != JsonValueKind.Array)
+            throw Invalid();
+        if (values.GetArrayLength() > MaxIdsPerList)
+            throw new ReportImportException(ImportFailure.Limit);
+        return [.. values.EnumerateArray().Select(value => new PropertyIssue(
+            OptionalText(value, "property") ?? throw Invalid(),
+            ReadEnum<PropertyReadState>(value, "state") ?? throw Invalid(),
+            Int32(value, "error")))];
+    }
+
+    private static uint? UInt32(JsonElement row, string property) =>
+        !row.TryGetProperty(property, out var value) || value.ValueKind == JsonValueKind.Null ? null :
+            value.TryGetUInt32(out var number) ? number : throw Invalid();
+
+    private static int? Int32(JsonElement row, string property) =>
+        !row.TryGetProperty(property, out var value) || value.ValueKind == JsonValueKind.Null ? null :
+            value.TryGetInt32(out var number) ? number : throw Invalid();
+
+    private static string? NullableText(JsonElement row, string property) =>
+        row.TryGetProperty(property, out var value) && value.ValueKind != JsonValueKind.Null ? ReadString(value) : null;
 
     private static JsonElement Required(JsonElement element, string property, JsonValueKind kind) =>
         element.TryGetProperty(property, out var value) && value.ValueKind == kind ? value : throw Invalid();

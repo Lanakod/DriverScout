@@ -5,9 +5,9 @@ namespace DriverScout.App;
 internal sealed partial class MainForm
 {
     private Label _source = null!;
+    private Label _freshness = null!;
     private DiagnosticSnapshot? _openedReport;
-    private DiagnosticSnapshot? _localSnapshot;
-    private DiagnosticSnapshot? _baseline;
+    private readonly LocalScanHistory _history = new();
     private SnapshotDiff? _localDiff;
     private ToolStripMenuItem _multiple = null!;
     private readonly HashSet<Device> _processed = new(ReferenceEqualityComparer.Instance);
@@ -15,7 +15,7 @@ internal sealed partial class MainForm
     private bool _grouped;
 
     private ComputerInfo CurrentComputer => _openedReport?.Computer ?? _computer;
-    private DiagnosticSnapshot? CurrentSnapshot => _openedReport ?? _localSnapshot;
+    private DiagnosticSnapshot? CurrentSnapshot => _openedReport ?? _history.Current;
 
     private void AddDiagnosticActions()
     {
@@ -24,16 +24,16 @@ internal sealed partial class MainForm
         _additional.Items.Add(T("Сравнить два отчёта…", "Compare two reports…"), null, async (_, _) => await CompareReports());
         _additional.Items.Add(T("Сохранить базовый снимок", "Save baseline snapshot"), null, (_, _) =>
         {
-            if (_openedReport is null && _localSnapshot is not null && !_scanning)
+            if (_openedReport is null && _history.Latest is not null && !_scanning)
             {
-                _baseline = _localSnapshot;
+                _history.SaveBaseline();
                 _localDiff = null;
                 Notify(T("Базовый снимок сохранён в памяти.", "Baseline snapshot saved in memory."));
             }
         });
         _additional.Items.Add(T("Сбросить сравнение", "Reset comparison"), null, (_, _) =>
         {
-            _baseline = null;
+            _history.ClearBaseline();
             _localDiff = null;
             Notify(T("Базовый снимок сброшен.", "Baseline snapshot cleared."));
         });
@@ -93,8 +93,8 @@ internal sealed partial class MainForm
             _refresh.Text = _refresh.AccessibleName = T("Локальный компьютер", "Local computer");
             ApplySnapshot(report);
             Notify("");
-            _status.Text = T("Импортированный снимок · Данные на момент отчёта",
-                "Imported snapshot · Data captured in the report");
+            _status.Text = report.IsStale ? T("Импортированный снимок устарел", "Imported snapshot is stale") :
+                T("Импортированный снимок · Данные на момент отчёта", "Imported snapshot · Data captured in the report");
             _status.ToolTipText = _status.Text;
         }
         finally
@@ -169,10 +169,12 @@ internal sealed partial class MainForm
         _openedReport = null;
         _source.Visible = false;
         _refresh.Text = _refresh.AccessibleName = T("Сканировать", "Scan");
-        ApplySnapshot(_localSnapshot);
-        _status.Text = _localSnapshot is null ? T("Готово", "Ready") : T("Локальный снимок", "Local snapshot");
+        ApplySnapshot(_history.Current);
+        _status.Text = _history.Latest is null ? T("Готово", "Ready") :
+            _history.Failure is null ? T("Локальный снимок", "Local snapshot") :
+            T("Локальный снимок устарел", "Local snapshot is stale");
         _status.ToolTipText = _status.Text;
-        if (_localSnapshot is null)
+        if (_history.Latest is null)
             await Rescan();
     }
 
@@ -181,7 +183,7 @@ internal sealed partial class MainForm
         _devices = snapshot?.Devices as Device[] ?? snapshot?.Devices.ToArray() ?? [];
         _scannedAt = snapshot?.ScannedAt;
         _hasScan = snapshot is not null;
-        _scanFailed = false;
+        UpdateFreshness();
         _export.Enabled = _hasScan;
         _selectedInstance = null;
         _details.SetDevice(null, "", _settings.PreferredId);
@@ -200,7 +202,7 @@ internal sealed partial class MainForm
 
     private void RememberLocalScan(DiagnosticSnapshot next, SnapshotDiff? diff)
     {
-        if (_localSnapshot is not null && _processed.Count > 0)
+        if (_history.Latest is not null && _processed.Count > 0)
         {
             var done = _processed.Select(device => device.InstanceId).Where(id => id.Length > 0)
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -208,8 +210,7 @@ internal sealed partial class MainForm
             _processed.UnionWith(next.Devices.Where(device => done.Contains(device.InstanceId)));
         }
         _list.ClearExpanded();
-        _localSnapshot = next;
-        _baseline ??= next;
+        _history.RecordSuccess(next);
         _localDiff = diff;
         if (diff is not null)
             Notify(diff.Summary(_labels));
@@ -225,18 +226,20 @@ internal sealed partial class MainForm
                 await ShowDiff(earlier, opened);
             return;
         }
-        if (_baseline is null || _localSnapshot is null || ReferenceEquals(_baseline, _localSnapshot))
+        var baseline = _history.Baseline;
+        var current = _history.Current;
+        if (baseline is null || current is null || ReferenceEquals(baseline, _history.Latest))
         {
             Notify(T("Для сравнения нужен повторный скан.", "Rescan to compare with the baseline."));
             return;
         }
-        if (_localDiff is { } diff)
+        if (!current.IsStale && _localDiff is { } diff)
         {
             using var dialog = new ComparisonForm(_labels, diff);
             dialog.ShowDialog(this);
         }
         else
-            await ShowDiff(_baseline, _localSnapshot);
+            await ShowDiff(baseline, current);
     }
 
     private async Task CompareReports()
@@ -265,10 +268,37 @@ internal sealed partial class MainForm
         catch (OperationCanceledException) when (_closing.IsCancellationRequested) { }
     }
 
+    private void UpdateFreshness()
+    {
+        var snapshot = CurrentSnapshot;
+        var failure = snapshot?.FailedAttempt ?? (_openedReport is null && snapshot is null ? _history.Failure : null);
+        _freshness.ForeColor = UiTheme.Status(DeviceState.Problem);
+        _freshness.Text = failure is null ? "" : snapshot is not null
+            ? failure.DescribeStale(snapshot.ScannedAt, _labels)
+            : T("Последняя попытка", "Last attempt") + $" · {failure.AttemptedAt:O}\n" + failure.Describe(_labels);
+        _freshness.Visible = failure is not null;
+    }
+
+    private void UpdateUnknownLink()
+    {
+        _unknown.LinkColor = _unknown.ActiveLinkColor = _unknown.VisitedLinkColor = UiTheme.Colors.Text;
+        _unknown.Text = T($"Статус недоступен: {_counts.StatusUnavailable}", $"Status unavailable: {_counts.StatusUnavailable}");
+        _unknown.ToolTipText = T("Показать устройства с неизвестным статусом", "Show devices with unavailable status");
+        _unknown.Visible = _counts.StatusUnavailable > 0;
+    }
+
+    private void ShowUnknownDevices()
+    {
+        _find.Clear();
+        SelectFilter(DeviceFilter.Unknown);
+        _list.Focus();
+    }
+
     private string RenderReport(ReportFormat format, ReportScope scope, bool includeInstance, IReadOnlyList<Device> selection,
-        bool deduplicateLinks = false) =>
+        bool deduplicateLinks = false, bool includeDriverKey = false, bool includeCustomProviders = false) =>
         Reports.Render(format, CurrentComputer, _devices, _settings.Providers(), _labels, includeInstance,
-            new(scope, Program.Version, _scannedAt, SearchTarget.Resolve(CurrentComputer), selection, CurrentSnapshot, deduplicateLinks));
+            new(scope, Program.Version, _scannedAt, SearchTarget.Resolve(CurrentComputer), selection, CurrentSnapshot, deduplicateLinks,
+                includeDriverKey, includeCustomProviders));
 
     private void ToggleGroup()
     {
@@ -301,7 +331,7 @@ internal sealed partial class MainForm
         }
 
         using var dialog = new BulkForm(_labels, selected, _processed, CurrentComputer, _settings.Providers(),
-            () => RenderReport(ReportFormat.Html, ReportScope.CurrentFilter, false, selected, deduplicateLinks: true));
+            () => RenderReport(ReportFormat.Html, ReportScope.CurrentFilter, false, selected, deduplicateLinks: true), CurrentSnapshot);
         dialog.ShowDialog(this);
         Populate();
     }

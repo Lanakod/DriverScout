@@ -64,11 +64,15 @@ internal sealed class ManualForm : Form
 internal sealed class ExportOptions : Form
 {
     private readonly CheckBox _instance;
+    private readonly CheckBox _driverKey;
+    private readonly CheckBox _customProviders;
     private readonly ComboBox _scope;
     public bool IncludeInstance => _instance.Checked;
+    public bool IncludeDriverKey => _driverKey.Checked;
+    public bool IncludeCustomProviders => _customProviders.Checked;
     public ReportScope Scope => Ui.Value(_scope, ReportScope.Actionable);
 
-    public ExportOptions(Labels labels, ReportScope initialScope)
+    public ExportOptions(Labels labels, ReportScope initialScope, DiagnosticSnapshot? snapshot)
     {
         Text = labels.T("Экспорт отчёта", "Export report");
         AutoScaleMode = AutoScaleMode.Dpi;
@@ -77,7 +81,7 @@ internal sealed class ExportOptions : Form
         MaximizeBox = false;
         MinimizeBox = false;
         ShowInTaskbar = false;
-        Size = new(560, 286);
+        Size = new(620, snapshot?.IsStale == true ? 525 : 420);
         _scope = Ui.Combo(labels.T("Область отчёта", "Report scope"));
         Ui.Choices(_scope, Enum.GetValues<ReportScope>(), scope => scope switch
         {
@@ -87,11 +91,10 @@ internal sealed class ExportOptions : Form
             ReportScope.All => labels.Filter(DeviceFilter.All),
             _ => labels.Filter(DeviceFilter.Actionable)
         }, initialScope);
-        _instance = new CheckBox
-        {
-            AutoSize = true,
-            Text = labels.T("Включить Device Instance ID", "Include Device Instance ID")
-        };
+        _instance = Option("Device Instance ID и идентификаторы с серийными номерами",
+            "Device Instance IDs and identifiers that can carry serial numbers");
+        _driverKey = Option("Ключ драйвера (DriverKey)", "Driver key (DriverKey)");
+        _customProviders = Option("Ссылки из пользовательских шаблонов", "Links from custom search templates");
         var ok = Ui.Button(labels.T("Продолжить", "Continue"), () => DialogResult = DialogResult.OK, Glyph.Export, Ui.ButtonStyle.Primary);
         var cancel = Ui.Button(labels.T("Отмена", "Cancel"), () => DialogResult = DialogResult.Cancel);
         AcceptButton = ok;
@@ -102,14 +105,33 @@ internal sealed class ExportOptions : Form
         body.Add(Ui.Label(Text, Ui.TextStyle.Heading));
         body.Add(Ui.Label(_scope.AccessibleName!));
         body.Add(_scope);
+        if (snapshot?.FailedAttempt is { } failure)
+        {
+            var warning = Ui.Label(failure.DescribeStale(snapshot.ScannedAt, labels), Ui.TextStyle.Heading);
+            warning.ForeColor = UiTheme.Status(DeviceState.Problem);
+            Ui.Wrap(warning, body);
+            body.Add(warning);
+        }
+
+        body.Add(Ui.Label(labels.T("Профиль для передачи", "Sharing profile"), Ui.TextStyle.Heading));
+        var preview = Ui.Label(labels.T(
+            "В отчёте: сведения о ПК, устройствах и драйверах, диагностические данные. HTML и JSON включают встроенные поисковые ссылки.",
+            "Included: computer, device and driver details, and diagnostic data. HTML and JSON include built-in search links."), Ui.TextStyle.Muted);
+        Ui.Wrap(preview, body);
+        body.Add(preview);
+        body.Add(Ui.Label(labels.T("Дополнительно", "Optional data")));
         body.Add(_instance);
-        var hint = Ui.Label(labels.T("Идентификаторы экземпляров могут содержать серийные номера.",
-            "Instance IDs may contain device serial numbers."), Ui.TextStyle.Muted);
+        body.Add(_driverKey);
+        body.Add(_customProviders);
+        var hint = Ui.Label(labels.T("Проверьте текст отчёта перед передачей. Свои ссылки могут содержать закрытые адреса и секреты.",
+            "Review report text before sharing. Custom links can contain private addresses and secrets."), Ui.TextStyle.Muted);
         Ui.Wrap(hint, body);
         body.Add(hint);
         body.Add(buttons);
         Controls.Add(Ui.Scroll(body));
         Ui.PrepareDialog(this);
+
+        CheckBox Option(string ru, string en) => new() { AutoSize = true, Text = labels.T(ru, en) };
     }
 }
 

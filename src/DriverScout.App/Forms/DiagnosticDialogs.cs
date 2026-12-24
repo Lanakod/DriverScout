@@ -81,7 +81,7 @@ internal sealed class BulkForm : Form
     private const int TabLimit = 8;
 
     internal BulkForm(Labels labels, IReadOnlyList<Device> devices, HashSet<Device> processed, ComputerInfo computer,
-        IEnumerable<SearchProvider> providers, Func<string> renderHtml)
+        IEnumerable<SearchProvider> providers, Func<string> renderHtml, DiagnosticSnapshot? snapshot)
     {
         string T(string ru, string en) => labels.T(ru, en);
         Text = T("Массовый поиск", "Bulk driver search");
@@ -164,6 +164,10 @@ internal sealed class BulkForm : Form
         }, Glyph.External, compact: true));
         batch.Controls.Add(Ui.Button(T("Отчёт HTML", "HTML report"), () =>
         {
+            if (snapshot?.FailedAttempt is { } failure &&
+                MessageBox.Show(this, failure.DescribeStale(snapshot.ScannedAt, labels), Text, MessageBoxButtons.OKCancel,
+                    MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.OK)
+                return;
             using var save = new SaveFileDialog { Filter = "HTML (*.html)|*.html", FileName = "driverscout-selection" };
             if (save.ShowDialog(this) != DialogResult.OK)
                 return;

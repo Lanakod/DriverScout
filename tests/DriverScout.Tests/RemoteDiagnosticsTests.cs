@@ -35,7 +35,7 @@ public sealed class RemoteDiagnosticsTests
         Assert.Null(row.Status.Flags);
         Assert.Null(row.Status.Result);
         Assert.Empty(row.InstanceId);
-        Assert.Empty(row.DriverProvider);
+        Assert.Null(row.DriverProvider);
         Assert.NotNull(row.Identification);
     }
 
@@ -67,7 +67,8 @@ public sealed class RemoteDiagnosticsTests
         Assert.Equal(complete, report.IsComplete);
         Assert.Equal(include ? Sample.InstanceId : "", Assert.Single(report.Devices).InstanceId);
         Assert.Equal(snapshot.ScannedAt, report.ScannedAt);
-        Assert.Null(report.Devices[0].Status.Result);
+        Assert.Equal(Sample.Status.Result, report.Devices[0].Status.Result);
+        Assert.Equal(Sample.Status.Flags, report.Devices[0].Status.Flags);
         var reexport = Parse(Export(report, false));
         Assert.Equal(complete, reexport.IsComplete);
         Assert.Equal(report.EffectiveOriginalScope, reexport.EffectiveOriginalScope);
@@ -128,7 +129,7 @@ public sealed class RemoteDiagnosticsTests
             """);
         var device = Assert.Single(report.Devices);
         Assert.Null(device.Identification);
-        Assert.Empty(device.DriverProvider);
+        Assert.Null(device.DriverProvider);
         var html = Reports.Render(ReportFormat.Html, report.Computer, report.Devices, SearchProvider.BuiltIn, English,
             options: new(ReportScope.All, Snapshot: report));
         Assert.DoesNotContain("javascript:", html);

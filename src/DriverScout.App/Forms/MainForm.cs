@@ -22,6 +22,7 @@ internal sealed partial class MainForm : Form
     private readonly SplitContainer _split;
     private readonly StatCard[] _cards;
     private readonly ToolStripStatusLabel _status = new();
+    private readonly ToolStripStatusLabel _unknown = new() { IsLink = true, Visible = false };
     private readonly ToolStripStatusLabel _visible = new() { Spring = true, TextAlign = ContentAlignment.MiddleRight };
     private readonly ToolStripStatusLabel _notice = new() { TextAlign = ContentAlignment.MiddleRight, Visible = false };
     private readonly Button _refresh;
@@ -36,7 +37,7 @@ internal sealed partial class MainForm : Form
     private bool _scanning;
     private bool _hasScan;
     private bool _populating;
-    private bool _scanFailed;
+    private DeviceCounts _counts = new(0, 0, 0, 0, 0);
     private string? _selectedInstance;
 
     public MainForm(Settings settings, string? settingsError, Func<CancellationToken, Device[]> scan, ComputerInfo computer, bool manual, string? initialReport = null)
@@ -45,7 +46,7 @@ internal sealed partial class MainForm : Form
         _labels = new(settings.Language);
         _scan = scan;
         _computer = computer;
-        _details = new DeviceDetails(_labels, computer, Notify);
+        _details = new DeviceDetails(_labels, computer, Notify, ShowUnknownDevices);
         _details.SetProviders(settings);
         _detailScroll = Ui.Scroll(_details);
         _list = new DeviceGrid(_labels);
@@ -144,7 +145,8 @@ internal sealed partial class MainForm : Form
         _split.Panel2.Controls.Add(_detailScroll);
 
         var statusBar = new StatusStrip { Dock = DockStyle.Fill, SizingGrip = true, ShowItemToolTips = true, Margin = Padding.Empty };
-        statusBar.Items.AddRange([_status, _notice, _visible]);
+        _unknown.Click += (_, _) => ShowUnknownDevices();
+        statusBar.Items.AddRange([_status, _unknown, _notice, _visible]);
         var content = Ui.Stack(10);
         var headerRow = new RowStyle(SizeType.Absolute, 72);
         content.RowCount++;
@@ -154,6 +156,10 @@ internal sealed partial class MainForm : Form
         _source.Visible = false;
         Ui.Wrap(_source, content, 4);
         content.Add(_source);
+        _freshness = Ui.Label("", Ui.TextStyle.Heading);
+        _freshness.Visible = false;
+        Ui.Wrap(_freshness, content, 4);
+        content.Add(_freshness);
         content.Add(stats);
         content.Add(filters);
         content.Add(_split, SizeType.Percent, 100);
@@ -169,6 +175,8 @@ internal sealed partial class MainForm : Form
             UiTheme.Apply(this);
             UiTheme.Apply(_list.ContextMenuStrip!);
             _list.ResizeMetrics();
+            UpdateFreshness();
+            UpdateUnknownLink();
             Detail();
         };
 
@@ -326,40 +334,46 @@ internal sealed partial class MainForm : Form
         _status.Text = _hasScan ? T("Повторное сканирование…", "Rescanning…") : T("Сканирование устройств…", "Scanning devices…");
         if (!_hasScan)
             Detail();
+        var attemptedAt = DateTimeOffset.UtcNow;
         try
         {
             var token = _closing.Token;
-            var scannedAt = DateTimeOffset.UtcNow;
-            var baseline = _baseline;
+            var baseline = _history.Baseline;
             var (snapshot, diff) = await Task.Run(() =>
             {
                 var devices = HardwareCatalog.Enrich(_scan(token), token);
-                var current = new DiagnosticSnapshot(_computer, devices, ReportScope.All, true, true, scannedAt, Program.Version);
+                var current = new DiagnosticSnapshot(_computer, devices, ReportScope.All, true, true, attemptedAt, Program.Version);
                 return (current, baseline is null ? null : SnapshotComparison.Compare(baseline, current, token));
             }, token);
             if (IsDisposed || token.IsCancellationRequested)
                 return;
-            RememberLocalScan(snapshot, ReferenceEquals(baseline, _baseline) ? diff : null);
+            RememberLocalScan(snapshot, ReferenceEquals(baseline, _history.Baseline) ? diff : null);
             _devices = snapshot.Devices as Device[] ?? snapshot.Devices.ToArray();
-            _scannedAt = scannedAt;
+            _scannedAt = snapshot.ScannedAt;
             _hasScan = true;
-            _scanFailed = false;
+            UpdateFreshness();
             Populate();
-            var unavailable = _devices.Count(d => d.Status.State == DeviceState.Unknown);
-            _status.Text = unavailable == 0 ? T("Сканирование завершено", "Scan complete") :
-                T($"Сканирование завершено · Статус недоступен: {unavailable}", $"Scan complete · Status unavailable: {unavailable}");
+            _status.Text = T("Сканирование завершено", "Scan complete");
             _status.ToolTipText = T("Сканирование завершено", "Scan complete");
         }
         catch (OperationCanceledException) when (_closing.IsCancellationRequested) { }
-        catch (Exception ex) when (ex is Win32Exception or IOException or System.Text.Json.JsonException)
+        catch (Exception ex) when (ex is Win32Exception or IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
         {
             if (!IsDisposed)
             {
-                _scanFailed = true;
-                _status.Text = T("Ошибка сканирования", "Scan failed");
+                var failure = ex switch
+                {
+                    Win32Exception native => new FailedScan(attemptedAt, ScanFailureReason.WindowsApi, native.NativeErrorCode),
+                    UnauthorizedAccessException => new FailedScan(attemptedAt, ScanFailureReason.AccessDenied),
+                    IOException => new FailedScan(attemptedAt, ScanFailureReason.DataRead),
+                    _ => new FailedScan(attemptedAt, ScanFailureReason.InvalidData)
+                };
+                _history.RecordFailure(failure);
+                UpdateFreshness();
+                _status.Text = _hasScan ? T("Ошибка сканирования · Снимок устарел", "Scan failed · Snapshot is stale") :
+                    T("Ошибка сканирования", "Scan failed");
                 _status.ToolTipText = ex.Message;
-                if (!_hasScan)
-                    Detail();
+                Detail();
             }
         }
         finally
@@ -391,11 +405,13 @@ internal sealed partial class MainForm : Form
             _populating = false;
         }
 
+        _counts = DeviceCounts.From(_devices.Select(d => d.Status.State));
+        UpdateUnknownLink();
         _cards[0].SetCaption(_openedReport is null ? T("Всего устройств", "All devices") : T("В отчёте", "In report"));
-        _cards[0].UpdateCount(_devices.Length, filter == DeviceFilter.All);
-        _cards[1].UpdateCount(_devices.Count(d => d.Status.State == DeviceState.MissingDriver), filter == DeviceFilter.MissingDriver);
-        _cards[2].UpdateCount(_devices.Count(d => d.Status.State == DeviceState.Problem), filter is null);
-        _cards[3].UpdateCount(_devices.Count(d => d.Status.State == DeviceState.Disabled), filter == DeviceFilter.Disabled);
+        _cards[0].UpdateCount(_counts.Total, filter == DeviceFilter.All);
+        _cards[1].UpdateCount(_counts.MissingDriver, filter == DeviceFilter.MissingDriver);
+        _cards[2].UpdateCount(_counts.OtherProblems, filter is null);
+        _cards[3].UpdateCount(_counts.Disabled, filter == DeviceFilter.Disabled);
         _visible.Text = T($"Показано: {devices.Length}", $"Shown: {devices.Length}");
         Detail();
     }
@@ -415,22 +431,27 @@ internal sealed partial class MainForm : Form
             _detailScroll.AutoScrollPosition = Point.Empty;
         }
 
+        var statusReview = device is null && _hasScan && _list.Rows.Count == 0 &&
+            string.IsNullOrWhiteSpace(_find.Text) && _counts.NeedsStatusReview;
         string empty;
         if (!_hasScan)
-            empty = _scanFailed ? T("Не удалось просканировать устройства. Повторите попытку.", "Could not scan devices. Try again.")
+            empty = _history.Failure is not null ? T("Не удалось просканировать устройства. Повторите попытку.", "Could not scan devices. Try again.")
                 : _scanning ? T("Ожидаем сведения об устройствах…", "Reading device information…")
                 : T("Запустите сканирование, чтобы увидеть устройства.", "Run a scan to see your devices.");
         else if (!string.IsNullOrWhiteSpace(_find.Text) && _list.Rows.Count == 0)
             empty = T("По этому запросу ничего не найдено.", "No devices match this search.");
         else if (_list.Rows.Count > 0)
             empty = T("Выберите устройство в списке.", "Select a device from the list.");
+        else if (statusReview)
+            empty = T($"Не удалось проверить статус устройств: {_counts.StatusUnavailable}.",
+                $"Devices with unavailable status: {_counts.StatusUnavailable}.");
         else if (Ui.Value<DeviceFilter?>(_filter, DeviceFilter.Actionable) == DeviceFilter.Actionable &&
-            !_devices.Any(d => d.Status.Matches(DeviceFilter.Actionable)))
+            _counts.MissingDriver == 0 && _counts.OtherProblems == 0)
             empty = T("Нет устройств, требующих внимания.", "No devices require attention.");
         else
             empty = T("Нет устройств по этому фильтру.", "No devices match this filter.");
 
-        _details.SetDevice(device, empty, _settings.PreferredId);
+        _details.SetDevice(device, empty, _settings.PreferredId, statusReview);
     }
 
     private void Manual()
@@ -480,7 +501,7 @@ internal sealed partial class MainForm : Form
     {
         if (!_export.Enabled)
             return;
-        using var options = new ExportOptions(_labels, _openedReport is null ? ReportScope.Actionable : ReportScope.All);
+        using var options = new ExportOptions(_labels, _openedReport is null ? ReportScope.Actionable : ReportScope.All, CurrentSnapshot);
         if (options.ShowDialog(this) != DialogResult.OK)
             return;
 
@@ -497,7 +518,8 @@ internal sealed partial class MainForm : Form
         try
         {
             File.WriteAllText(dialog.FileName,
-                RenderReport(format, options.Scope, options.IncludeInstance, _visibleDevices),
+                RenderReport(format, options.Scope, options.IncludeInstance, _visibleDevices,
+                    includeDriverKey: options.IncludeDriverKey, includeCustomProviders: options.IncludeCustomProviders),
                 new UTF8Encoding(format == ReportFormat.Csv));
             Notify(T("Отчёт сохранён.", "Report saved."));
         }

@@ -3,17 +3,17 @@ namespace DriverScout.Core;
 public enum DeviceState { MissingDriver, Problem, Disabled, Healthy, Unknown }
 public enum DeviceFilter { Actionable, MissingDriver, AllProblems, Disabled, All, Unknown }
 
-public readonly record struct DeviceStatus(uint? Result, uint? Flags, uint Code, bool Disappeared = false,
+public readonly record struct DeviceStatus(uint? Result, uint? Flags, uint Code, bool? Disappeared = null,
     DeviceState? ReportedState = null, uint? ReportedProblemCode = null)
 {
     public const uint HasProblem = 0x400;
     public uint? ProblemCode => ReportedState.HasValue ? ReportedProblemCode :
-        !Disappeared && Result == 0 && Flags is { } flags && (flags & HasProblem) != 0 ? Code : null;
+        Disappeared != true && Result == 0 && Flags is { } flags && (flags & HasProblem) != 0 ? Code : null;
 
-    internal static DeviceStatus FromReport(DeviceState state, uint? problemCode) =>
-        new(null, null, 0, ReportedState: state, ReportedProblemCode: problemCode);
+    internal static DeviceStatus FromReport(DeviceState state, uint? problemCode, uint? result, uint? flags, bool? disappeared) =>
+        new(result, flags, 0, disappeared, state, problemCode);
 
-    public DeviceState State => ReportedState ?? (Disappeared || Result != 0 ? DeviceState.Unknown : ProblemCode switch
+    public DeviceState State => ReportedState ?? (Disappeared == true || Result != 0 || Flags is null ? DeviceState.Unknown : ProblemCode switch
     {
         28 => DeviceState.MissingDriver,
         22 => DeviceState.Disabled,
@@ -36,23 +36,30 @@ public readonly record struct DeviceStatus(uint? Result, uint? Flags, uint Code,
 public sealed record Device(
     string FriendlyName, string Description, string Manufacturer, string Class, string InstanceId,
     string[] HardwareIds, string[] CompatibleIds, DeviceStatus Status,
-    string DriverKey = "", string DriverProvider = "", string DriverVersion = "", string DriverInf = "")
+    string? DriverKey = null, string? DriverProvider = null, string? DriverVersion = null, string? DriverInf = null)
 {
     public HardwareIdentity? Identification { get; init; }
-    public PropertyIssue[] PropertyIssues { get; init; } = [];
+    public PropertyIssue[]? PropertyIssues { get; init; }
     public string Name => string.IsNullOrWhiteSpace(FriendlyName) ? Description : FriendlyName;
 }
 
 public sealed record ComputerInfo(string Windows, string Architecture, string Manufacturer, string Model)
 {
-    public string? ModelQuery => string.IsNullOrWhiteSpace(Manufacturer) || string.IsNullOrWhiteSpace(Model) ||
-        Model.Trim() is "System Product Name" or "To Be Filled By O.E.M." or "Default string"
+    public string? ModelQuery => OemName(Manufacturer).Length == 0 || OemName(Model).Length == 0
         ? null : $"{Manufacturer.Trim()} {Model.Trim()}";
+
+    internal static string OemName(string value)
+    {
+        var normalized = new string(value.Where(char.IsLetterOrDigit).Select(char.ToUpperInvariant).ToArray());
+        return normalized is "SYSTEMPRODUCTNAME" or "SYSTEMMANUFACTURER" or "SYSTEMVERSION" or "SYSTEMMODEL" or
+            "TOBEFILLEDBYOEM" or "DEFAULTSTRING" or "NOTSPECIFIED" or "UNKNOWN" or "OEM" or "NONE" or "NA" or
+            "NOTAPPLICABLE" or "NOTAVAILABLE" or "UNDEFINED" ? "" : normalized;
+    }
 }
 
 public enum PropertyReadState { Success, Missing, ApiError, InvalidType, InvalidData, DeviceGone }
 
-public sealed record PropertyIssue(string Property, PropertyReadState State, int Error = 0)
+public sealed record PropertyIssue(string Property, PropertyReadState State, int? Error = null)
 {
     public static PropertyReadState FromWindowsError(int error) => error switch
     {
