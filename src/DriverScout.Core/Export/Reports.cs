@@ -71,7 +71,8 @@ public static class Reports
             }
         }
         var summary = DeviceCounts.From(rows.Where(row => row.Presence != Presence.NotPresent).Select(row => row.State))
-            with { Total = rows.Length };
+            with
+        { Total = rows.Length };
 
         return format switch
         {
@@ -94,6 +95,7 @@ public static class Reports
                 Computer = computer,
                 Target = target,
                 Summary = summary,
+                PresenceCounts = PresenceCounts.From(selected),
                 Devices = rows
             }, new JsonSerializerOptions(JsonSerializerDefaults.Web)
             {
@@ -392,7 +394,7 @@ public static class Reports
             ("CONFIGRET", Hex(row.ConfigRet))
         ];
         return fields.Where(field => !string.IsNullOrEmpty(field.Value)).Select(field => $"{field.Name} · {field.Value}")
-            .Append($"{labels.T("Присутствие", "Presence")} · {row.Presence} ({row.PresenceSource})")
+            .Append($"{labels.T("Присутствие", "Presence")} · {row.Presence.Describe(labels)} ({row.PresenceSource})")
             .Concat(row.DiagnosticDetails ?? []);
     }
 
@@ -411,7 +413,7 @@ public static class Reports
         string.Join(" · ", new[] { computer.Windows, computer.Architecture, computer.Manufacturer, computer.Model,
             options.Snapshot?.Imported == true ? labels.T("Импортированный снимок", "Imported snapshot") : "",
             options.ScanTime is { } time ? $"{labels.T("Сканирование", "Scanned")} {time:O}" : "",
-            options.Snapshot is { } scan ? $"{scan.ScanCoverage} · {scan.SnapshotFreshness}" : null,
+            options.Snapshot is { } scan ? $"{scan.ScanCoverage} · {scan.SnapshotFreshness} · {scan.LastHardwareChangeAt:O}" : null,
             options.Snapshot?.FailedAttempt?.DescribeStale(options.ScanTime, labels),
             $"{labels.T("Целевая ОС и архитектура", "Target OS and architecture")}: " +
                 (target.Display.Length > 0 ? target.Display : labels.T("не указаны", "unspecified"))

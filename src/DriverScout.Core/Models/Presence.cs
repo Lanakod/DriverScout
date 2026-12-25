@@ -1,6 +1,16 @@
 namespace DriverScout.Core;
 
 public enum Presence { Unknown, Present, NotPresent }
+public static class PresenceText
+{
+    public static string Describe(this Presence presence, Labels labels) => presence switch
+    {
+        Presence.Present => labels.T("Присутствует", "Present"),
+        Presence.NotPresent => labels.T("Отсутствует", "Not present"),
+        _ => labels.T("Присутствие неизвестно", "Unknown presence")
+    };
+}
+
 public enum PresenceSource { Unknown, PresentSet, IsPresent, ConfigurationManager }
 public enum ScanCoverage { Unknown, PresentOnly, AllRegistered }
 public enum SnapshotFreshness { Unknown, Current, HardwareChanged, ScanFailed, Scanning }

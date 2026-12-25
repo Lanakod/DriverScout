@@ -44,7 +44,7 @@ internal sealed partial class MainForm
     private bool _grouped;
 
     private ComputerInfo CurrentComputer => _openedReport?.Computer ?? _computer;
-    private DiagnosticSnapshot? CurrentSnapshot => _openedReport ?? _history.Current;
+    private DiagnosticSnapshot? CurrentSnapshot => _openedReport ?? (_history.Current is { } local ? _session.Describe(local) : null);
 
     private void AddDiagnosticActions()
     {
@@ -128,7 +128,10 @@ internal sealed partial class MainForm
             var report = await LoadReport(path);
             if (report is null || IsDisposed)
                 return;
+            _debounce.Stop();
             _openedReport = report;
+            _presenceView = PresenceView.Registered;
+            UpdatePresenceMenu();
             _source.Text = SourceLine(report, path);
             _source.Visible = true;
             _refresh.Text = _refresh.AccessibleName = T("Локальный компьютер", "Local computer");
@@ -142,7 +145,11 @@ internal sealed partial class MainForm
         {
             _importing = false;
             if (!IsDisposed)
+            {
                 _refresh.Enabled = true;
+                UpdatePresenceMenu();
+                ScheduleRefresh();
+            }
         }
     }
 
@@ -208,15 +215,20 @@ internal sealed partial class MainForm
         }
 
         _openedReport = null;
+        _presenceView = _localView;
+        UpdatePresenceMenu();
+        ScheduleRefresh();
         _source.Visible = false;
         _refresh.Text = _refresh.AccessibleName = T("Сканировать", "Scan");
-        ApplySnapshot(_history.Current);
+        ApplySnapshot(CurrentSnapshot);
         _status.Text = _history.Latest is null ? T("Готово", "Ready") :
             _history.Failure is null ? T("Локальный снимок", "Local snapshot") :
             T("Локальный снимок устарел", "Local snapshot is stale");
         _status.ToolTipText = _status.Text;
         if (_history.Latest is null)
             await Rescan();
+        else
+            UpdateFreshness();
     }
 
     private void ApplySnapshot(DiagnosticSnapshot? snapshot)
@@ -270,7 +282,7 @@ internal sealed partial class MainForm
             return;
         }
         var baseline = _history.Baseline;
-        var current = _history.Current;
+        var current = CurrentSnapshot;
         if (baseline is null || current is null || ReferenceEquals(baseline, _history.Latest))
         {
             Notify(T("Для сравнения нужен повторный скан.", "Rescan to compare with the baseline."));
@@ -316,10 +328,16 @@ internal sealed partial class MainForm
         var snapshot = CurrentSnapshot;
         var failure = snapshot?.FailedAttempt ?? (_openedReport is null && snapshot is null ? _history.Failure : null);
         _freshness.ForeColor = UiTheme.Status(DeviceState.Problem);
-        _freshness.Text = failure is null ? "" : snapshot is not null
+        _freshness.Text = failure is null ? FreshnessText(snapshot) : snapshot is not null
             ? failure.DescribeStale(snapshot.ScannedAt, _labels)
             : T("Последняя попытка", "Last attempt") + $" · {failure.AttemptedAt:O}\n" + failure.Describe(_labels);
-        _freshness.Visible = failure is not null;
+        _freshness.Visible = failure is not null || snapshot?.IsStale == true;
+        var counts = PresenceCounts.From(_devices);
+        var presence = T($"Присутствуют: {counts.Present}, отсутствуют: {counts.NotPresent}, неизвестно: {counts.Unknown}",
+            $"Present: {counts.Present}, not present: {counts.NotPresent}, unknown: {counts.Unknown}");
+        _status.ToolTipText = (failure is null ? FreshnessText(snapshot) : _freshness.Text) + Environment.NewLine + presence;
+        if (snapshot != null && failure is null && !_scanning && _openedReport is null)
+            _status.Text = FreshnessText(snapshot);
     }
 
     private void UpdateUnknownLink()

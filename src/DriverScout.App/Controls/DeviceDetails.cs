@@ -195,12 +195,13 @@ internal sealed class DeviceDetails : TableLayoutPanel
             }
 
             _name.Text = string.IsNullOrWhiteSpace(device.Name) ? T("Неизвестное устройство", "Unknown device") : device.Name;
-            _problem.Text = device.Status.ProblemCode is { } code
+            _problem.Text = device.IsAbsent ? device.Presence.Describe(_labels) : device.Status.ProblemCode is { } code
                 ? $"{T("Код", "Code")} {code}  ·  {_labels.Problem(device.Status)}"
                 : _labels.Problem(device.Status);
-            _problem.ForeColor = UiTheme.Status(device.Status.State);
+            _problem.ForeColor = device.IsAbsent ? UiTheme.Colors.Muted : UiTheme.Status(device.Status.State);
             UpdateIcon(device);
-            _hint.Text = _labels.DiagnosticHint(device) ?? "";
+            _hint.Text = device.IsAbsent ? T("Запись Windows. Это не признак неисправности.",
+                "Windows registration. Absence alone does not indicate a fault.") : _labels.DiagnosticHint(device) ?? "";
             _hint.Visible = _hint.Text.Length > 0;
             _metadata.Text = $"{T("Производитель", "Manufacturer")}: {Available(device.Manufacturer)}  ·  {T("Класс", "Class")}: {Available(device.Class)}";
             _description.Text = device.Description.Trim();
@@ -216,6 +217,9 @@ internal sealed class DeviceDetails : TableLayoutPanel
             _techValues[5].Text = Available(device.DriverVersion);
             _techValues[6].Text = Available(device.DriverInf);
             var lines = device.Diagnostics?.Lines(device, _labels).ToList() ?? [];
+            lines.Add($"{device.Presence.Describe(_labels)} · {device.PresenceSource}");
+            if (status.Disappeared == true)
+                lines.Add(T("Устройство исчезло во время чтения.", "Device disappeared during the scan."));
             lines.Insert(0, "Windows · " + Available(device.Name));
             if (device.Diagnostics is null)
                 lines.Add(T("Расширенные свойства не записаны.", "Extended properties were not recorded."));
@@ -345,7 +349,7 @@ internal sealed class DeviceDetails : TableLayoutPanel
     private void UpdateIcon(Device device)
     {
         _icon.Image?.Dispose();
-        _icon.Image = Glyphs.Image(Glyphs.Device(device), UiTheme.Status(device.Status.State), Ui.Dip(this, 24));
+        _icon.Image = Glyphs.Image(Glyphs.Device(device), device.IsAbsent ? UiTheme.Colors.Muted : UiTheme.Status(device.Status.State), Ui.Dip(this, 24));
     }
 
     protected override void Dispose(bool disposing)

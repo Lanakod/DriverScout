@@ -12,6 +12,7 @@ internal sealed partial class MainForm : Form
     private readonly Settings _settings;
     private readonly Labels _labels;
     private readonly Func<CancellationToken, Device[]> _scan;
+    private readonly Func<CancellationToken, Device[]>? _scanRegistered;
     private readonly CancellationTokenSource _closing = new();
     private readonly ComputerInfo _computer;
     private readonly ComboBox _filter;
@@ -61,11 +62,13 @@ internal sealed partial class MainForm : Form
     private DeviceCounts _counts = new(0, 0, 0, 0, 0);
     private string? _selectedInstance;
 
-    public MainForm(Settings settings, string? settingsError, Func<CancellationToken, Device[]> scan, ComputerInfo computer, bool manual, string? initialReport = null)
+    public MainForm(Settings settings, string? settingsError, Func<CancellationToken, Device[]> scan, ComputerInfo computer, bool manual, string? initialReport = null,
+        Func<CancellationToken, Device[]>? scanRegistered = null)
     {
         _settings = settings;
         _labels = new(settings.Language);
         _scan = scan;
+        _scanRegistered = scanRegistered;
         _computer = computer;
         _details = new DeviceDetails(_labels, computer, Notify, ShowUnknownDevices);
         _details.InstallationRequested += InstallationHistory;
@@ -100,6 +103,7 @@ internal sealed partial class MainForm : Form
         _export = Ui.Button(T("Экспорт", "Export"), Export, Glyph.Export, compact: true);
         _export.Enabled = false;
         var tools = Ui.Row(wrap: true);
+        ConfigurePresence();
         AddDiagnosticActions();
         _additional.Items.Add(T("О программе", "About"), null, (_, _) => About());
         var more = Ui.Button("⋯", () => { }, compact: true);
@@ -243,6 +247,7 @@ internal sealed partial class MainForm : Form
         _find.TextChanged += (_, _) => Populate();
         Shown += async (_, _) =>
         {
+            BeginMonitoring();
             _list.ResizeMetrics();
             _initialSize = Size;
             var splitter = (int)(_split.ClientSize.Width * .32);
@@ -376,11 +381,21 @@ internal sealed partial class MainForm : Form
         _notice.Visible = message.Length > 0;
     }
 
-    private async Task Rescan()
+    private async Task Rescan(bool automatic = false)
     {
         if (_scanning || _importing || _openedReport is not null)
             return;
+        if (!_session.TryBegin(automatic, _openedReport is null, !automatic || _session.Delay == 0))
+        {
+            ScheduleRefresh();
+            return;
+        }
+        var registered = _presenceView != PresenceView.Present;
+        var coverage = registered ? ScanCoverage.AllRegistered : ScanCoverage.PresentOnly;
         _scanning = true;
+        _debounce.Stop();
+        UpdatePresenceMenu();
+        UpdateFreshness();
         _refresh.Enabled = false;
         _export.Enabled = false;
         Notify("");
@@ -392,22 +407,32 @@ internal sealed partial class MainForm : Form
         {
             var token = _closing.Token;
             var baseline = _history.Baseline;
+            var restoreSelection = _selectedInstance;
             var (snapshot, diff) = await Task.Run(() =>
             {
-                var devices = HardwareCatalog.Enrich(_scan(token), token);
-                var current = new DiagnosticSnapshot(_computer, devices, ReportScope.All, true, true, attemptedAt, Program.Version);
+                var reader = registered ? _scanRegistered ?? throw new IOException("Registered device scan unavailable.") : _scan;
+                var devices = HardwareCatalog.Enrich(reader(token), token);
+                var current = new DiagnosticSnapshot(_computer, devices, ReportScope.All, true, true, attemptedAt, Program.Version)
+                {
+                    ScanCoverage = coverage,
+                    SnapshotFreshness = _session.Monitoring ? SnapshotFreshness.Current : SnapshotFreshness.Unknown
+                };
                 return (current, baseline is null ? null : SnapshotComparison.Compare(baseline, current, token));
             }, token);
             if (IsDisposed || token.IsCancellationRequested)
                 return;
+            _session.Finish(true);
+            snapshot = _session.Describe(snapshot);
+            _session.Confirm(_history.Latest, snapshot);
             RememberLocalScan(snapshot, ReferenceEquals(baseline, _history.Baseline) ? diff : null);
             _devices = snapshot.Devices as Device[] ?? snapshot.Devices.ToArray();
+            if (restoreSelection is { Length: > 0 } selected)
+                _previousDevice = Connections.Find(selected)?.Device;
             _scannedAt = snapshot.ScannedAt;
             _hasScan = true;
             UpdateFreshness();
             Populate();
             _status.Text = T("Сканирование завершено", "Scan complete");
-            _status.ToolTipText = T("Сканирование завершено", "Scan complete");
         }
         catch (OperationCanceledException) when (_closing.IsCancellationRequested) { }
         catch (Exception ex) when (ex is Win32Exception or IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
@@ -431,11 +456,15 @@ internal sealed partial class MainForm : Form
         }
         finally
         {
+            _session.Finish(false);
             _scanning = false;
-            if (!IsDisposed)
+            if (!IsDisposed && !_shuttingDown)
             {
                 _refresh.Enabled = true;
                 _export.Enabled = _hasScan;
+                UpdatePresenceMenu();
+                UpdateFreshness();
+                ScheduleRefresh();
             }
         }
     }
@@ -445,14 +474,16 @@ internal sealed partial class MainForm : Form
         var filter = Ui.Value<DeviceFilter?>(_filter, DeviceFilter.Actionable);
         var query = _find.Text.Trim();
         var devices = _devices.Where(device =>
-            (filter.HasValue ? device.Status.Matches(filter.Value) : device.Status.State == DeviceState.Problem) &&
+            InView(device) && (filter.HasValue ? device.Matches(filter.Value) :
+                !device.IsAbsent && device.Status.State == DeviceState.Problem) &&
             Matches(device, query)).ToArray();
         _populating = true;
         try
         {
             _visibleDevices = devices;
             if (_connections)
-                _tree.Display(Connections, devices, _previousDevice);
+                _tree.Display(Connections, devices, _previousDevice is { } previous && Connections.Lookup(previous) is not null
+                    ? previous : Connections.Find(_selectedInstance ?? "")?.Device);
             else
                 _list.SetDevices(devices, _selectedInstance, _grouped, _processed, _previousDevice);
         }
@@ -461,14 +492,15 @@ internal sealed partial class MainForm : Form
             _populating = false;
         }
 
-        _counts = DeviceCounts.From(_devices.Select(d => d.Status.State));
+        var scoped = _devices.Where(InView).ToArray();
+        _counts = DeviceCounts.From(scoped.Where(d => !d.IsAbsent).Select(d => d.Status.State)) with { Total = scoped.Length };
         UpdateUnknownLink();
         _cards[0].SetCaption(_openedReport is null ? T("Всего устройств", "All devices") : T("В отчёте", "In report"));
         _cards[0].UpdateCount(_counts.Total, filter == DeviceFilter.All);
         _cards[1].UpdateCount(_counts.MissingDriver, filter == DeviceFilter.MissingDriver);
         _cards[2].UpdateCount(_counts.OtherProblems, filter is null);
         _cards[3].UpdateCount(_counts.Disabled, filter == DeviceFilter.Disabled);
-        _visible.Text = T($"Показано: {devices.Length}", $"Shown: {devices.Length}");
+        _visible.Text = _visible.ToolTipText = Summary(devices.Length);
         Detail();
     }
 
@@ -608,6 +640,7 @@ internal sealed partial class MainForm : Form
         base.OnFormClosing(e);
         if (e.Cancel)
             return;
+        StopMonitoring();
         _closing.Cancel();
         var size = WindowState == FormWindowState.Normal ? Size : RestoreBounds.Size;
         if (_initialSize != Size.Empty && size != _initialSize)
@@ -618,6 +651,7 @@ internal sealed partial class MainForm : Form
     {
         if (disposing)
         {
+            StopMonitoring();
             _closing.Dispose();
             _list.ContextMenuStrip?.Dispose();
             _additional.Dispose();
