@@ -4,7 +4,12 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ## [Unreleased]
 
-## [0.1.5]
+## [0.1.6] - Release Attestation Fix
+
+- Generate distinct UUID URNs for all three CycloneDX inventories. Reject missing, malformed or duplicate serial numbers before attestation.
+- GitHub Actions rejected the 0.1.5 SBOMs because they omitted serialNumber, an optional CycloneDX 1.6 field required by actions/attest. Publication stopped before a release was created.
+
+## [0.1.5] - Unpublished
 
 - Inspect native problem status, driver matches and bounded SetupAPI history offline.
 - Decode IDs, preview search destinations and prepare support cards. Sort groups and suppress settings writes per session.
@@ -83,8 +88,9 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 - Instance IDs are excluded from reports by default.
 - Search links require explicit user action and use HTTPS. Exports escape HTML and guard CSV text against spreadsheet formulas.
 
-[Unreleased]: https://github.com/Lanakod/DriverScout/compare/v0.1.4...master
-[0.1.5]: https://github.com/Lanakod/DriverScout/compare/v0.1.4...feat/deep-device-diagnostics
+[Unreleased]: https://github.com/Lanakod/DriverScout/compare/v0.1.6...master
+[0.1.6]: https://github.com/Lanakod/DriverScout/compare/v0.1.5...v0.1.6
+[0.1.5]: https://github.com/Lanakod/DriverScout/compare/v0.1.4...v0.1.5
 [0.1.4]: https://github.com/Lanakod/DriverScout/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/Lanakod/DriverScout/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/Lanakod/DriverScout/compare/v0.1.1...v0.1.2
