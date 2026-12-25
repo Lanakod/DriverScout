@@ -94,10 +94,24 @@ public static unsafe class WindowsDevices
                 });
 
             var result = CM_Get_DevNode_Status(out var flags, out var problem, info.Node, 0);
+            uint? Number(string name, uint pid) =>
+                PropertyData.Number(Property(name, new(DeviceProperties, pid), PropertyData.UInt32Type));
+
+            var paths = Property("LocationPaths", new(DeviceProperties, 37), StringListProperty);
+            var topology = new DeviceTopology(
+                OptionalString(Property("Parent", new(ProblemProperties, 8), StringProperty)),
+                paths.Length == 0 ? null : DeviceStrings.ReadMultiString(paths),
+                OptionalString(Property("LocationInfo", new(DeviceProperties, 15), StringProperty)),
+                PropertyData.ReadGuid(Property("ContainerId", new(new Guid("8C7ED206-3F8A-4827-B3AB-AE9E1FAEFC6C"), 2), PropertyData.GuidType)),
+                OptionalString(Property("EnumeratorName", new(DeviceProperties, 24), StringProperty)),
+                PropertyData.ReadGuid(Property("BusTypeGuid", new(DeviceProperties, 21), PropertyData.GuidType)),
+                Number("BusNumber", 23), Number("Address", 30), Number("RemovalPolicy", 33));
+
             var gone = result == NoSuchDevNode || issues.Any(issue => issue.State == PropertyReadState.DeviceGone);
             devices.Add(new Device(friendlyName, description, manufacturer, deviceClass, DeviceStrings.ReadString(instance),
                 hardware, compatible, new(result, result == 0 ? flags : null, problem, gone), key, provider, version, inf)
             {
+                Topology = topology,
                 Diagnostics = diagnostics,
                 PropertyIssues = issues.ToArray()
             });
