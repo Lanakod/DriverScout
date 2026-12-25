@@ -137,14 +137,31 @@ public static class ReportImport
         foreach (var row in rows.EnumerateArray())
         {
             cancellation.ThrowIfCancellationRequested();
-            devices[index++] = ReadDevice(row, version).ToDevice();
+            var device = ReadDevice(row, version).ToDevice();
+            if (version == 3)
+                device = device with
+                {
+                    Presence = ReadEnum<Presence>(row, "presence") ?? Presence.Unknown,
+                    PresenceSource = ReadEnum<PresenceSource>(row, "presenceSource") ?? PresenceSource.Unknown
+                };
+            devices[index++] = version == 3 && row.TryGetProperty("topology", out var topology) &&
+                topology.ValueKind != JsonValueKind.Null ? device with { Topology = ReadTopology(topology) } : device;
         }
 
         var complete = scope == ReportScope.All &&
             (version == 2 || (declaredComplete == true && completed == true && originalScope is null or ReportScope.All));
         var failure = version == 3 ? ReadFailure(root) : null;
+        DateTimeOffset? hardwareChange = null;
+        if (version == 3 && OptionalText(root, "lastHardwareChangeAt") != null)
+            hardwareChange = root.GetProperty("lastHardwareChangeAt").TryGetDateTimeOffset(out var observed) ? observed : throw Invalid();
         return new(computer, devices, scope, complete, completed, date, OptionalText(root, "appVersion"),
-            Imported: true, originalScope, version == 3 ? OptionalText(root, "originalAppVersion") : null, version, failure);
+            Imported: true, originalScope, version == 3 ? OptionalText(root, "originalAppVersion") : null, version, failure)
+        {
+            ScanCoverage = version == 3 ? ReadEnum<ScanCoverage>(root, "scanCoverage") ?? ScanCoverage.Unknown : ScanCoverage.Unknown,
+            SnapshotFreshness = failure != null ? SnapshotFreshness.ScanFailed :
+                version == 3 ? ReadEnum<SnapshotFreshness>(root, "snapshotFreshness") ?? SnapshotFreshness.Unknown : SnapshotFreshness.Unknown,
+            LastHardwareChangeAt = hardwareChange
+        };
     }
 
     private static FailedScan? ReadFailure(JsonElement root)
@@ -156,6 +173,33 @@ public static class ReportImport
             throw Invalid();
         var reason = ReadEnum<ScanFailureReason>(value, "reason") ?? throw Invalid();
         return new(attemptedAt, reason, Int32(value, "errorCode"));
+    }
+
+    private static DeviceTopology ReadTopology(JsonElement data)
+    {
+        if (data.ValueKind != JsonValueKind.Object)
+            throw Invalid();
+
+        Guid? Identifier(string key) => OptionalText(data, key) is { } value
+            ? Guid.TryParseExact(value, "D", out var id) ? id : throw Invalid()
+            : null;
+
+        uint? Link(string key)
+        {
+            var id = UInt32(data, key);
+            return id is 0 or > MaxDevices ? throw Invalid() : id;
+        }
+
+        var paths = data.TryGetProperty("locationPaths", out var list) && list.ValueKind != JsonValueKind.Null
+            ? ReadIds(data, "locationPaths") : null;
+        var parent = Link("parentNodeId");
+        var outside = Boolean(data, "parentOutside") == true;
+        if (outside && parent.HasValue)
+            throw Invalid();
+        return new(OptionalText(data, "parentInstanceId"), paths, OptionalText(data, "locationInfo"),
+            Identifier("containerId"), OptionalText(data, "enumeratorName"), Identifier("busTypeGuid"),
+            UInt32(data, "busNumber"), UInt32(data, "address"), UInt32(data, "removalPolicy"),
+            TopologyOrigin.Report, Link("nodeId"), parent, outside);
     }
 
     private static DeviceRow ReadDevice(JsonElement row, int version)

@@ -36,3 +36,32 @@ Support links carry a page kind independently of whether the source is the compo
 Each device may carry diagnostics with problemStatus (unsigned NTSTATUS), matchingDeviceId, driverRank (unsigned), driverDate, driverDescription, driverInfSection, busReportedDeviceDescription, deviceService and statusMessage. Preserve zero separately from missing. Match classification is derived against captured IDs. See [field interpretation](DIAGNOSTICS.md).
 
 Optional installation contains origin (Local or Supplied), checkedAt, state (Found, NotFound, Unavailable or MissingInstance), limited, optional manualInstance, last and lastCompleted. Attempts contain started, ended, outcome (Success, Failed, Incomplete or Unknown), exitCode, infFiles, warnings, errors, codes and limited. Timestamps within attempts use source wall time. The separately enabled sanitizedExcerpt retains restricted diagnostic markers only. Raw log sections and log paths stay outside the report. Imported history describes a past observation. Absent extensions in earlier reports supply no Windows evidence.
+
+## Optional schema 3 connection data
+
+See [PnP interpretation](TOPOLOGY.md). Each device may have a flat topology object. Earlier snapshots have no recorded connections. Import forces report origin, even when the file claims to be local. No native lookup supplements an imported link.
+
+- nodeId and parentNodeId are positive report-local integers (1–10,000). Each row has at most one parent. Export renumbers the selected rows. A local number is meaningless across files and cannot identify the computer.
+- parentOutside indicates a missing reference, including a parent excluded by scope. Missing data cannot prove physical absence. Unresolved, duplicate and cyclic relationships are detached. Depth is capped at 128 edges. Re-export retains only resolved links and the outside marker.
+- enumeratorName (known buses), busTypeGuid (GUID), busNumber, address and removalPolicy (unsigned 32-bit) can be included by default. Numeric values are native bus properties.
+- parentInstanceId, containerId (GUID), locationInfo, locationPaths (string array) and arbitrary enumerator text require explicit Instance ID inclusion. Treat these as sensitive. The default profile can still reveal device combinations, relationships and free-form text.
+- The existing file, array, string and JSON nesting limits apply. Parent links never use hardware identifiers, device names, container IDs or imported paths.
+
+## Device presence and freshness (schema 3)
+
+[Device presence](PRESENCE.md) describes the local evidence rules. The following extensions are optional. Missing values in older reports map to unknown or null. Reported coverage describes enumeration before scope, search and status filtering. A complete present-only report cannot stand in for all registrations.
+
+| Property | Values and interpretation |
+|---|---|
+| devices[].presence | unknown, present, notPresent. Keep state, problemCode and disappeared independent. |
+| devices[].presenceSource | unknown, presentSet, isPresent or configurationManager. The property is direct evidence. The other known sources provide positive fallback evidence only. |
+| scanCoverage | unknown, presentOnly or allRegistered |
+| snapshotFreshness | unknown, current, hardwareChanged, scanFailed or scanning. A recorded failure takes precedence over a claim of current data. |
+| lastHardwareChangeAt | Optional ISO 8601 timestamp of the most recent local notification. Exported without the journal or notification IDs. |
+| presenceCounts | Counts for emitted rows. Inspect recomputes them from devices, independently of any supplied totals. |
+
+Imported values are claims made by the source at capture time. Opening an imported report never starts a hardware scan to fill gaps or changes its freshness in response to local events. Instance IDs still require the existing explicit sharing option. Comparison warns about different coverage. An absent row cannot establish a fix. Different coverage, remote identity or a single missing row cannot prove that a device was unplugged.
+
+## 0.1.7 connection context
+
+Schema v3 remains compatible with v1–v3 import. Local node references describe connections within a snapshot. Text, HTML and CSV use readable context. A support card describes a selection. Use the full scan JSON for offline analysis. Re-exporting a filtered report cannot restore omitted devices or missing native fields. Check scope, freshness and presence before comparing. A missing or disconnected device cannot confirm a driver fix. Keep sensitive output disabled for sharing and review free text before sending.

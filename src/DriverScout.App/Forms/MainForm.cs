@@ -12,11 +12,53 @@ internal sealed partial class MainForm : Form
     private readonly Settings _settings;
     private readonly Labels _labels;
     private readonly Func<CancellationToken, Device[]> _scan;
+    private readonly Func<CancellationToken, Device[]>? _scanRegistered;
     private readonly CancellationTokenSource _closing = new();
     private readonly ComputerInfo _computer;
     private readonly ComboBox _filter;
     private readonly TextBox _find = new() { Dock = DockStyle.Fill, Margin = new(0, 0, 0, 8) };
     private readonly DeviceGrid _list;
+    private readonly ConnectionTree _tree;
+    private readonly Control _treeFrame;
+    private readonly Control _tableFrame;
+    private bool _connections;
+    private Device[]? _indexedDevices;
+    private TopologyIndex? _connectionsIndex;
+    private Device? _previousDevice;
+    private readonly System.Windows.Forms.Timer _searchDelay = new() { Interval = 150 };
+
+    private void ConfigureSearch()
+    {
+        _searchDelay.Tick += (_, _) => Populate();
+        _find.TextChanged += (_, _) =>
+        {
+            _searchDelay.Stop();
+            if (_devices.Length >= 1000 && _find.TextLength > 0)
+                _searchDelay.Start();
+            else
+                Populate();
+        };
+    }
+
+    private void FlushSearch()
+    {
+        if (_searchDelay.Enabled)
+            Populate();
+    }
+    private Device? SelectedDevice => _connections ? _tree.SelectedDevice : _list.SelectedDevice;
+
+    private TopologyIndex Connections
+    {
+        get
+        {
+            if (_connectionsIndex is null || !ReferenceEquals(_indexedDevices, _devices))
+            {
+                _connectionsIndex = new TopologyIndex(_devices);
+                _indexedDevices = _devices;
+            }
+            return _connectionsIndex;
+        }
+    }
     private readonly DeviceDetails _details;
     private readonly Panel _detailScroll;
     private readonly SplitContainer _split;
@@ -40,11 +82,13 @@ internal sealed partial class MainForm : Form
     private DeviceCounts _counts = new(0, 0, 0, 0, 0);
     private string? _selectedInstance;
 
-    public MainForm(Settings settings, string? settingsError, Func<CancellationToken, Device[]> scan, ComputerInfo computer, bool manual, string? initialReport = null)
+    public MainForm(Settings settings, string? settingsError, Func<CancellationToken, Device[]> scan, ComputerInfo computer, bool manual, string? initialReport = null,
+        Func<CancellationToken, Device[]>? scanRegistered = null)
     {
         _settings = settings;
         _labels = new(settings.Language);
         _scan = scan;
+        _scanRegistered = scanRegistered;
         _computer = computer;
         _details = new DeviceDetails(_labels, computer, Notify, ShowUnknownDevices);
         _details.InstallationRequested += InstallationHistory;
@@ -57,6 +101,15 @@ internal sealed partial class MainForm : Form
         _details.SetProviders(settings);
         _detailScroll = Ui.Scroll(_details);
         _list = new DeviceGrid(_labels);
+        _tree = new ConnectionTree(_labels);
+        _tree.AfterSelect += (_, _) =>
+        {
+            if (!_populating && _connections)
+                Detail();
+        };
+        _tableFrame = Ui.Field(_list);
+        _treeFrame = Ui.Field(_tree);
+        _treeFrame.Visible = false;
         Text = $"DriverScout {Program.Version}" + (settings.NoSaveSettings
             ? T(" · Без сохранения настроек", " · No settings saved") : "");
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
@@ -70,6 +123,7 @@ internal sealed partial class MainForm : Form
         _export = Ui.Button(T("Экспорт", "Export"), Export, Glyph.Export, compact: true);
         _export.Enabled = false;
         var tools = Ui.Row(wrap: true);
+        ConfigurePresence();
         AddDiagnosticActions();
         _additional.Items.Add(T("О программе", "About"), null, (_, _) => About());
         var more = Ui.Button("⋯", () => { }, compact: true);
@@ -121,13 +175,27 @@ internal sealed partial class MainForm : Form
             stats.Controls.Add(_cards[index], index, 0);
         }
 
+        _list.CellClick += (_, e) =>
+        {
+            if (!_populating && !_connections && e.RowIndex >= 0)
+                _previousDevice = _list.SelectedDevice;
+        };
+        _tree.NodeMouseClick += (_, e) =>
+        {
+            if (!_populating && _connections && e.Node?.Tag is TopologyNode clicked)
+                _previousDevice = clicked.Device;
+        };
         _list.SelectionChanged += (_, _) =>
         {
             if (!_populating)
                 Detail();
         };
         _list.OrderChanged += Populate;
-        _additional.Items.Insert(0, _list.OrderMenu());
+        var orderMenu = _list.OrderMenu();
+        _byConnection.CheckedChanged += (_, _) => orderMenu.Enabled = !_connections;
+        _additional.Items.Insert(0, orderMenu);
+        _additional.Items.Insert(0, new ToolStripMenuItem(T("К родителю", "Go to parent"), null, (_, _) => GoToParent()));
+        _additional.Items.Insert(0, _byConnection);
         _list.ContextMenuStrip = new ContextMenuStrip();
         _list.ContextMenuStrip.Items.Add(T("Раскрыть или свернуть группу", "Expand or collapse group"), null, (_, _) => ToggleGroup());
         _list.ContextMenuStrip.Items.Add(T("Массовые действия…", "Bulk actions…"), null, (_, _) => BulkActions());
@@ -154,7 +222,8 @@ internal sealed partial class MainForm : Form
             Panel2MinSize = 236,
             Margin = Padding.Empty
         };
-        _split.Panel1.Controls.Add(Ui.Field(_list));
+        _split.Panel1.Controls.Add(_tableFrame);
+        _split.Panel1.Controls.Add(_treeFrame);
         _split.Panel2.Controls.Add(_detailScroll);
 
         var statusBar = new StatusStrip { Dock = DockStyle.Fill, SizingGrip = true, ShowItemToolTips = true, Margin = Padding.Empty };
@@ -175,9 +244,23 @@ internal sealed partial class MainForm : Form
         content.Add(_freshness);
         content.Add(stats);
         content.Add(filters);
+        content.Add(ConnectionBar());
         content.Add(_split, SizeType.Percent, 100);
         content.Add(statusBar);
-        Controls.Add(content);
+        // Use the normal split layout whenever it fits. On short screens preserve a usable
+        // device area and let the window scroll instead of clipping the focused control.
+        var viewport = Ui.Scroll(content);
+        content.Dock = DockStyle.Top;
+        void FitContent()
+        {
+            var height = viewport.ClientSize.Height;
+            var minimum = Ui.Dip(this, viewport.ClientSize.Width < Ui.Dip(this, 750) ? 495 : 420);
+            content.Height = Math.Max(height, minimum);
+        }
+        viewport.Resize += (_, _) => FitContent();
+        DpiChanged += (_, _) => FitContent();
+        Controls.Add(viewport);
+        FitContent();
         AllowDrop = true;
         DragEnter += (_, e) => e.Effect = DroppedPaths(e) is { Length: 1 } && !_scanning && !_importing
             ? DragDropEffects.Copy : DragDropEffects.None;
@@ -200,9 +283,10 @@ internal sealed partial class MainForm : Form
             _notice.ToolTipText = settingsError;
         }
         _filter.SelectedIndexChanged += (_, _) => Populate();
-        _find.TextChanged += (_, _) => Populate();
+        ConfigureSearch();
         Shown += async (_, _) =>
         {
+            BeginMonitoring();
             _list.ResizeMetrics();
             _initialSize = Size;
             var splitter = (int)(_split.ClientSize.Width * .32);
@@ -331,16 +415,27 @@ internal sealed partial class MainForm : Form
 
     private void Notify(string message)
     {
+        _showingComparison = false;
         _notice.Text = message;
         _notice.ToolTipText = message;
         _notice.Visible = message.Length > 0;
     }
 
-    private async Task Rescan()
+    private async Task Rescan(bool automatic = false)
     {
         if (_scanning || _importing || _openedReport is not null)
             return;
+        if (!_session.TryBegin(automatic, _openedReport is null, !automatic || _session.Delay == 0))
+        {
+            ScheduleRefresh();
+            return;
+        }
+        var registered = _presenceView != PresenceView.Present;
+        var coverage = registered ? ScanCoverage.AllRegistered : ScanCoverage.PresentOnly;
         _scanning = true;
+        _debounce.Stop();
+        UpdatePresenceMenu();
+        UpdateFreshness();
         _refresh.Enabled = false;
         _export.Enabled = false;
         Notify("");
@@ -352,22 +447,38 @@ internal sealed partial class MainForm : Form
         {
             var token = _closing.Token;
             var baseline = _history.Baseline;
+            var restoreSelection = _previousDevice?.InstanceId ?? _selectedInstance;
             var (snapshot, diff) = await Task.Run(() =>
             {
-                var devices = HardwareCatalog.Enrich(_scan(token), token);
-                var current = new DiagnosticSnapshot(_computer, devices, ReportScope.All, true, true, attemptedAt, Program.Version);
+                var reader = registered ? _scanRegistered ?? throw new IOException("Registered device scan unavailable.") : _scan;
+                var devices = HardwareCatalog.Enrich(reader(token), token);
+                var current = new DiagnosticSnapshot(_computer, devices, ReportScope.All, true, true, attemptedAt, Program.Version)
+                {
+                    ScanCoverage = coverage,
+                    SnapshotFreshness = _session.Monitoring ? SnapshotFreshness.Current : SnapshotFreshness.Unknown
+                };
                 return (current, baseline is null ? null : SnapshotComparison.Compare(baseline, current, token));
             }, token);
             if (IsDisposed || token.IsCancellationRequested)
                 return;
-            RememberLocalScan(snapshot, ReferenceEquals(baseline, _history.Baseline) ? diff : null);
+            _session.Finish(true, ReferenceEquals(baseline, _history.Baseline) ? diff : null);
+            snapshot = _session.Describe(snapshot);
+            _session.Confirm(_history.Latest, snapshot);
+            RememberLocalScan(snapshot);
             _devices = snapshot.Devices as Device[] ?? snapshot.Devices.ToArray();
+            if (restoreSelection is { Length: > 0 } selected)
+                _previousDevice = Connections.Find(selected)?.Device;
             _scannedAt = snapshot.ScannedAt;
             _hasScan = true;
             UpdateFreshness();
             Populate();
+            if (_session.CurrentComparison is { } comparison)
+            {
+                Notify(comparison.Summary(_labels));
+                _showingComparison = true;
+                InvalidateStaleComparison();
+            }
             _status.Text = T("Сканирование завершено", "Scan complete");
-            _status.ToolTipText = T("Сканирование завершено", "Scan complete");
         }
         catch (OperationCanceledException) when (_closing.IsCancellationRequested) { }
         catch (Exception ex) when (ex is Win32Exception or IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
@@ -391,69 +502,94 @@ internal sealed partial class MainForm : Form
         }
         finally
         {
+            _session.Finish(false);
             _scanning = false;
-            if (!IsDisposed)
+            if (!IsDisposed && !_shuttingDown)
             {
                 _refresh.Enabled = true;
                 _export.Enabled = _hasScan;
+                UpdatePresenceMenu();
+                UpdateFreshness();
+                ScheduleRefresh();
             }
         }
     }
 
     private void Populate()
     {
+        _searchDelay.Stop();
         var filter = Ui.Value<DeviceFilter?>(_filter, DeviceFilter.Actionable);
         var query = _find.Text.Trim();
-        var devices = _devices.Where(device =>
-            (filter.HasValue ? device.Status.Matches(filter.Value) : device.Status.State == DeviceState.Problem) &&
+        var scoped = _devices.Where(InView).ToArray();
+        var devices = scoped.Where(device => (filter.HasValue ? device.Matches(filter.Value) :
+                !device.IsAbsent && device.Status.State == DeviceState.Problem) &&
             Matches(device, query)).ToArray();
         _populating = true;
         try
         {
             _visibleDevices = devices;
-            _list.SetDevices(devices, _selectedInstance, _grouped, _processed);
+            if (_connections)
+                _tree.Display(Connections, devices, _previousDevice is { } previous && Connections.Lookup(previous) is not null
+                    ? previous : Connections.Find(_selectedInstance ?? "")?.Device);
+            else
+                _list.SetDevices(devices, _selectedInstance, _grouped, _processed, _previousDevice);
         }
         finally
         {
             _populating = false;
         }
 
-        _counts = DeviceCounts.From(_devices.Select(d => d.Status.State));
+        _counts = DeviceCounts.FromRows(scoped);
         UpdateUnknownLink();
         _cards[0].SetCaption(_openedReport is null ? T("Всего устройств", "All devices") : T("В отчёте", "In report"));
         _cards[0].UpdateCount(_counts.Total, filter == DeviceFilter.All);
         _cards[1].UpdateCount(_counts.MissingDriver, filter == DeviceFilter.MissingDriver);
         _cards[2].UpdateCount(_counts.OtherProblems, filter is null);
         _cards[3].UpdateCount(_counts.Disabled, filter == DeviceFilter.Disabled);
-        _visible.Text = T($"Показано: {devices.Length}", $"Shown: {devices.Length}");
-        Detail();
+        _visible.Text = _visible.ToolTipText = Summary(devices.Length);
+        Detail(rebuilding: true);
+        UpdateParentAction();
     }
 
-    private bool Matches(Device d, string query) => query.Length == 0 ||
-        new[] { _list.DeviceName(d), d.Description, d.Manufacturer, d.Class, d.InstanceId, d.Status.ProblemCode?.ToString() ?? "",
-            d.Identification?.Model ?? "", d.Identification?.Vendor ?? "", d.Identification?.Subsystem ?? "" }
-            .Concat(d.HardwareIds).Concat(d.CompatibleIds)
-            .Any(value => value.Contains(query, StringComparison.OrdinalIgnoreCase));
-
-    private void Detail()
+    private bool Matches(Device d, string query)
     {
-        var device = _list.SelectedDevice;
+        bool Contains(string? value) => value?.Contains(query, StringComparison.OrdinalIgnoreCase) == true;
+        if (query.Length == 0 || Contains(_list.DeviceName(d)) || Contains(d.Description) ||
+            Contains(d.Manufacturer) || Contains(d.Class) || Contains(d.InstanceId) ||
+            Contains(d.Status.ProblemCode?.ToString()) || Contains(d.Identification?.Model) ||
+            Contains(d.Identification?.Vendor) || Contains(d.Identification?.Subsystem))
+            return true;
+        foreach (var id in d.HardwareIds)
+            if (Contains(id))
+                return true;
+        foreach (var id in d.CompatibleIds)
+            if (Contains(id))
+                return true;
+        return false;
+    }
+
+    private void Detail(bool rebuilding = false)
+    {
+        var device = SelectedDevice;
+        // A temporary fallback while a query hides the target isn't a user selection.
+        if (!rebuilding || _previousDevice is null)
+            _previousDevice = device;
         if (device is not null && device.InstanceId != _selectedInstance)
         {
             _selectedInstance = device.InstanceId;
             _detailScroll.AutoScrollPosition = Point.Empty;
         }
 
-        var statusReview = device is null && _hasScan && _list.Rows.Count == 0 &&
+        var statusReview = device is null && _hasScan && _visibleDevices.Length == 0 &&
             string.IsNullOrWhiteSpace(_find.Text) && _counts.NeedsStatusReview;
         string empty;
         if (!_hasScan)
             empty = _history.Failure is not null ? T("Не удалось просканировать устройства. Повторите попытку.", "Could not scan devices. Try again.")
                 : _scanning ? T("Ожидаем сведения об устройствах…", "Reading device information…")
                 : T("Запустите сканирование, чтобы увидеть устройства.", "Run a scan to see your devices.");
-        else if (!string.IsNullOrWhiteSpace(_find.Text) && _list.Rows.Count == 0)
+        else if (!string.IsNullOrWhiteSpace(_find.Text) && _visibleDevices.Length == 0)
             empty = T("По этому запросу ничего не найдено.", "No devices match this search.");
-        else if (_list.Rows.Count > 0)
+        else if (_visibleDevices.Length > 0)
             empty = T("Выберите устройство в списке.", "Select a device from the list.");
         else if (statusReview)
             empty = T($"Не удалось проверить статус устройств: {_counts.StatusUnavailable}.",
@@ -464,7 +600,8 @@ internal sealed partial class MainForm : Form
         else
             empty = T("Нет устройств по этому фильтру.", "No devices match this filter.");
 
-        _details.SetDevice(device is null ? null : WithHistory(device), empty, _settings.PreferredId, statusReview);
+        _details.SetDevice(device is null ? null : WithHistory(device), empty, _settings.PreferredId, statusReview,
+            device is null ? null : Connections.Lookup(device));
     }
 
     private void Manual()
@@ -514,6 +651,7 @@ internal sealed partial class MainForm : Form
     {
         if (!_export.Enabled)
             return;
+        FlushSearch();
         using var options = new ExportOptions(_labels, _openedReport is null ? ReportScope.Actionable : ReportScope.All, ExportSnapshot);
         if (options.ShowDialog(this) != DialogResult.OK)
             return;
@@ -547,6 +685,16 @@ internal sealed partial class MainForm : Form
     {
         switch (keyData)
         {
+            case Keys.Control | Keys.T: _byConnection.PerformClick(); return true;
+            case Keys.Alt | Keys.Up: GoToParent(); return true;
+            case Keys.Control | Keys.J when _journal.Enabled: _journal.PerformClick(); return true;
+            case Keys.Control | Keys.Shift | Keys.P when _presenceChoice.Enabled:
+                _presenceChoice.ShowDropDown(); return true;
+            case Keys.Enter when _find.Focused:
+                FlushSearch();
+                Detail();
+                (_connections ? (Control)_tree : _list).Focus();
+                return true;
             case Keys.F5: _ = ScanOrReturn(); return true;
             case Keys.Control | Keys.O: _ = OpenReport(); return true;
             case Keys.Enter when _list.ContainsFocus && _list.CanToggleGroup: ToggleGroup(); return true;
@@ -563,6 +711,7 @@ internal sealed partial class MainForm : Form
         base.OnFormClosing(e);
         if (e.Cancel)
             return;
+        StopMonitoring();
         _closing.Cancel();
         var size = WindowState == FormWindowState.Normal ? Size : RestoreBounds.Size;
         if (_initialSize != Size.Empty && size != _initialSize)
@@ -573,6 +722,8 @@ internal sealed partial class MainForm : Form
     {
         if (disposing)
         {
+            _searchDelay.Dispose();
+            StopMonitoring();
             _closing.Dispose();
             _list.ContextMenuStrip?.Dispose();
             _additional.Dispose();

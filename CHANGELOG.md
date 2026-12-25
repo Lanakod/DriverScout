@@ -4,6 +4,30 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ## [Unreleased]
 
+## [0.1.7] - Hardware Topology & Performance
+
+### Русский
+
+- Дерево PnP, сведения о подключении и отдельные режимы присутствия. Переключение таблицы и дерева, переход к родителю, охват и журнал доступны с панели.
+- Уведомления PnP помечают локальные данные устаревшими. Автосканирование включается отдельно. При импорте события локального ПК не меняют отчёт.
+- Команда topology строит дерево из снимка или локального сканирования. Ограничивайте глубину и выбирайте ветвь по номеру или имени.
+- Отчёты и сравнение показывают охват и актуальность. Повторный экспорт сохраняет частичный охват. Поиск по большим таблицам объединяет быстрый ввод.
+- Владелец Portable v0.1.7 (b544403) подтвердил физическое подключение и отключение USB и проверил перенос окна между мониторами с разным DPI. [Подробности](docs/RELEASE-0.1.7.md).
+
+### English
+
+- Use the keyboard-accessible toolbar to switch views, choose presence, navigate to the parent or open events. Keep the current row through searches and rescans when possible.
+- Print a bounded topology tree from a local scan or report. Inspect coverage, freshness and connection context across report formats. Partial snapshots cannot prove fixes.
+- Coalesce rapid search edits on large inventories. See docs/PERFORMANCE.md for results and limitations.
+- The owner confirmed physical USB connection and disconnection and tested moving the window between monitors with different DPI settings in Portable v0.1.7 (b544403).
+
+- Distinguish device presence from driver status. Browse registered devices explicitly and keep absent entries out of actionable counts.
+- Track local PnP changes with a bounded in-memory journal, snapshot warnings and optional debounced rescans.
+- Add presence evidence, coverage and freshness to schema 3. Compare different scan populations conservatively. Add scan --include-non-present and inspect counts.
+
+- Browse Windows PnP connections with filtered ancestors, parent navigation and subtree issue counts. Show optional bus and location properties in advanced details.
+- Preserve in-scope links in schema 3 JSON using report-local numbers. Include private connection details only with the instance ID option.
+
 ## [0.1.6] - Release Attestation Fix
 
 - Generate distinct UUID URNs for all three CycloneDX inventories. Reject missing, malformed or duplicate serial numbers before attestation.
@@ -88,7 +112,8 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 - Instance IDs are excluded from reports by default.
 - Search links require explicit user action and use HTTPS. Exports escape HTML and guard CSV text against spreadsheet formulas.
 
-[Unreleased]: https://github.com/Lanakod/DriverScout/compare/v0.1.6...master
+[Unreleased]: https://github.com/Lanakod/DriverScout/compare/v0.1.7...dev
+[0.1.7]: https://github.com/Lanakod/DriverScout/compare/v0.1.6...v0.1.7
 [0.1.6]: https://github.com/Lanakod/DriverScout/compare/v0.1.5...v0.1.6
 [0.1.5]: https://github.com/Lanakod/DriverScout/compare/v0.1.4...v0.1.5
 [0.1.4]: https://github.com/Lanakod/DriverScout/compare/v0.1.3...v0.1.4

@@ -25,7 +25,12 @@ public static class Reports
         SearchId[] ShortenedIds, HardwareIdentity? Identification, IReadOnlyList<SupportSite> OfficialSources,
         string? InstanceId, SearchGroup[] Searches, string? DriverProvider, string? DriverVersion, string? DriverInf,
         string? DriverKey, uint? DnStatus, uint? ConfigRet, bool? Disappeared, PropertyIssue[]? PropertyIssues,
-        WindowsDiagnostics? Diagnostics, InstallHistory? Installation, [property: JsonIgnore] string[]? DiagnosticDetails);
+        WindowsDiagnostics? Diagnostics, InstallHistory? Installation, [property: JsonIgnore] string[]? DiagnosticDetails)
+    {
+        public Presence Presence { get; init; }
+        public PresenceSource PresenceSource { get; init; }
+        public DeviceTopology? Topology { get; init; }
+    }
 
     public static string Render(ReportFormat format, ComputerInfo computer, IEnumerable<Device> devices,
         IEnumerable<SearchProvider> providers, Labels labels, bool includeInstanceId = false, ReportOptions? options = null)
@@ -34,10 +39,38 @@ public static class Reports
         var target = options.Target ?? SearchTarget.Resolve(computer);
         var enabled = providers.Where(p => p.Enabled && (options.IncludeCustomProviders || IsBuiltIn(p))).ToArray();
         var uniqueLinks = options.DeduplicateLinks ? new HashSet<string>(StringComparer.Ordinal) : null;
-        var rows = Select(devices, options).Select(device =>
+        var selected = Select(devices, options).ToArray();
+        var rows = selected.Select(device =>
             MakeRow(device, computer, target, enabled, labels, includeInstanceId, options.IncludeDriverKey,
                 format is ReportFormat.Html or ReportFormat.Json, uniqueLinks, options.IncludeLogExcerpt)).ToArray();
-        var summary = DeviceCounts.From(rows.Select(row => row.State));
+        if (selected.Any(d => d.Topology is not null))
+        {
+            // Number only the selected rows. Filtered parents must not reveal their original IDs.
+            var index = new TopologyIndex(selected);
+            foreach (var node in index.Nodes)
+            {
+                if (node.Device.Topology is not { } data)
+                    continue;
+                var position = node.Number - 1;
+                rows[position] = rows[position] with
+                {
+                    Topology = data with
+                    {
+                        Origin = TopologyOrigin.Report,
+                        NodeId = (uint)node.Number,
+                        ParentNodeId = (uint?)node.Parent?.Number,
+                        ParentOutside = node.Quality == ParentQuality.Missing,
+                        ParentInstanceId = includeInstanceId ? data.ParentInstanceId : null,
+                        ContainerId = includeInstanceId ? data.ContainerId : null,
+                        LocationInfo = includeInstanceId ? data.LocationInfo : null,
+                        LocationPaths = includeInstanceId ? data.LocationPaths : null,
+                        EnumeratorName = data.EnumeratorName is { } bus && IsPublicEnumerator(bus) ? bus :
+                            includeInstanceId ? data.EnumeratorName : null
+                    }
+                };
+            }
+        }
+        var summary = DeviceCounts.FromRows(selected);
 
         return format switch
         {
@@ -51,11 +84,16 @@ public static class Reports
                 OriginalAppVersion = options.Snapshot?.Imported == true ? options.Snapshot.EffectiveOriginalVersion : null,
                 AppVersion = options.AppVersion,
                 ScannedAt = options.ScanTime,
+                ScanCoverage = options.Snapshot?.ScanCoverage ?? ScanCoverage.Unknown,
+                SnapshotFreshness = options.Snapshot?.FailedAttempt is not null ? SnapshotFreshness.ScanFailed :
+                    options.Snapshot?.SnapshotFreshness ?? SnapshotFreshness.Unknown,
+                options.Snapshot?.LastHardwareChangeAt,
                 options.Snapshot?.FailedAttempt,
                 options.Scope,
                 Computer = computer,
                 Target = target,
                 Summary = summary,
+                PresenceCounts = PresenceCounts.From(selected),
                 Devices = rows
             }, new JsonSerializerOptions(JsonSerializerDefaults.Web)
             {
@@ -69,13 +107,16 @@ public static class Reports
         };
     }
 
+    internal static bool IsPublicEnumerator(string value) => value.ToUpperInvariant() is
+        "PCI" or "USB" or "ACPI" or "HID" or "BTH" or "BTHENUM" or "ROOT" or "SWD" or "HDAUDIO" or "USBSTOR";
+
     private static IEnumerable<Device> Select(IEnumerable<Device> devices, ReportOptions options) => options.Scope switch
     {
-        ReportScope.MissingDriver => devices.Where(device => device.Status.Matches(DeviceFilter.MissingDriver)),
-        ReportScope.AllProblems => devices.Where(device => device.Status.Matches(DeviceFilter.AllProblems)),
+        ReportScope.MissingDriver => devices.Where(device => device.Matches(DeviceFilter.MissingDriver)),
+        ReportScope.AllProblems => devices.Where(device => device.Matches(DeviceFilter.AllProblems)),
         ReportScope.CurrentFilter => options.CurrentDevices ?? [],
         ReportScope.All => devices,
-        _ => devices.Where(device => device.Status.Matches(DeviceFilter.Actionable))
+        _ => devices.Where(device => device.Matches(DeviceFilter.Actionable))
     };
 
     internal static bool IsBuiltIn(SearchProvider provider) => SearchProvider.BuiltIn.Any(builtIn =>
@@ -86,10 +127,15 @@ public static class Reports
         Labels labels, bool includeInstanceId, bool includeDriverKey, bool includeSearches, HashSet<string>? uniqueLinks, bool includeLogExcerpt)
     {
         var serial = includeInstanceId ? null : SerialFromInstance(device.InstanceId);
+        var locations = includeInstanceId ? [] : SensitiveLocations(device.Topology);
+        bool Allowed(string id) => IsShareableId(id, device.InstanceId, serial) &&
+            !locations.Any(secret => id.Contains(secret, StringComparison.OrdinalIgnoreCase));
         string? Redact(string? value)
         {
             if (value is null)
                 return null;
+            foreach (var secret in locations)
+                value = value.Replace(secret, "[redacted]", StringComparison.OrdinalIgnoreCase);
             if (!includeInstanceId && device.InstanceId.Length > 0)
                 value = value.Replace(device.InstanceId, "[redacted]", StringComparison.OrdinalIgnoreCase);
             if (serial is not null)
@@ -99,9 +145,9 @@ public static class Reports
             return value;
         }
         var name = string.IsNullOrWhiteSpace(device.Name) ? labels.T("Неизвестное устройство", "Unknown device") : Redact(device.Name)!;
-        var hardware = includeInstanceId ? device.HardwareIds : device.HardwareIds.Where(id => IsShareableId(id, device.InstanceId, serial)).ToArray();
-        var compatible = includeInstanceId ? device.CompatibleIds : device.CompatibleIds.Where(id => IsShareableId(id, device.InstanceId, serial)).ToArray();
-        var choices = HardwareIds.Options(hardware, compatible, name, device.Identification?.ModelQuery, Redact(computer.ModelQuery));
+        var hardware = includeInstanceId ? device.HardwareIds : device.HardwareIds.Where(Allowed).ToArray();
+        var compatible = includeInstanceId ? device.CompatibleIds : device.CompatibleIds.Where(Allowed).ToArray();
+        var choices = HardwareIds.Options(hardware, compatible, name, Redact(device.Identification?.ModelQuery), Redact(computer.ModelQuery));
         var shortened = choices.Where(id => id.Kind is IdKind.WithoutRevision or IdKind.VendorDevice).ToArray();
         var official = OfficialSupport.Find(device, computer)
             .Where(site => uniqueLinks?.Add(site.Url) != false).ToArray();
@@ -139,13 +185,43 @@ public static class Reports
         var diagnosticsText = (diagnostics?.Lines(device with { HardwareIds = hardware, CompatibleIds = compatible }, labels) ?? [])
             .Concat(history?.Lines(labels) ?? []).Concat(history?.SanitizedExcerpt ?? []).ToArray();
         return new(name, Redact(device.Description)!, Redact(device.Manufacturer)!, Redact(device.Class)!, device.Status.ProblemCode,
-            labels.Problem(device.Status), device.Status.State, labels.DiagnosticHint(device), hardware,
+            device.IsAbsent ? labels.T("Отсутствует", "Not present") : labels.Problem(device.Status),
+            device.Status.State, device.IsAbsent ? null : labels.DiagnosticHint(device), hardware,
             compatible, shortened, device.Identification, official,
             includeInstanceId && device.InstanceId.Length > 0 ? device.InstanceId : null, searches.ToArray(),
             Redact(device.DriverProvider), Redact(device.DriverVersion), Redact(device.DriverInf),
             includeDriverKey ? device.DriverKey : null, device.Status.Flags, device.Status.Result,
             device.Status.Disappeared, device.PropertyIssues?.Select(issue => issue with { Property = Redact(issue.Property)! }).ToArray(),
-            diagnostics, history, diagnosticsText.Length == 0 ? null : diagnosticsText);
+            diagnostics, history, diagnosticsText.Length == 0 ? null : diagnosticsText)
+        {
+            Presence = device.Presence,
+            PresenceSource = device.PresenceSource
+        };
+    }
+
+    internal static string[] SensitiveLocations(DeviceTopology? data)
+    {
+        if (data is null)
+            return [];
+        return new[] { data.ContainerId?.ToString(), data.ContainerId?.ToString("N"), data.LocationInfo, data.ParentInstanceId }
+            .Concat(data.LocationPaths ?? []).OfType<string>().Where(id => !string.IsNullOrWhiteSpace(id)).ToArray();
+    }
+
+    public static string DisplayName(Device device, bool sensitive)
+    {
+        // Console output must never interpret control sequences from a supplied report.
+        var name = new string(device.Name.Take(256).Select(c => char.IsControl(c) ||
+            char.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.Format ? ' ' : c).ToArray()).Trim();
+        if (name.Length == 0)
+            return "Device";
+        if (sensitive)
+            return name;
+        var data = device.Topology;
+        if (name.IndexOfAny(['\\', '/', '#', '@', ':', '{', '}']) >= 0 || Guid.TryParse(name, out _) ||
+            new[] { device.InstanceId, SerialFromInstance(device.InstanceId), device.DriverKey }.Concat(SensitiveLocations(data))
+                .Any(id => !string.IsNullOrEmpty(id) && name.Contains(id, StringComparison.OrdinalIgnoreCase)))
+            return "Device";
+        return name;
     }
 
     internal static string? SerialFromInstance(string instance)
@@ -177,13 +253,13 @@ public static class Reports
 
     private static string Csv(ComputerInfo computer, Row[] rows, bool includeInstanceId, ReportOptions options, SearchTarget target, Labels labels)
     {
-        const string headers = "AppVersion,ScannedAt,TargetOS,TargetArchitecture,Windows,Architecture,ComputerManufacturer,ComputerModel,Name,Description,Manufacturer,Class,ProblemCode,Problem,Hint,HardwareIds,ShortenedIds,CompatibleIds,DatabaseVendor,DatabaseModel,DatabaseSubsystem,VendorId,DeviceId,SubsystemId,DatabaseSource,DatabaseSnapshot,OfficialSources,DriverProvider,DriverVersion,DriverInf,DNStatus,CONFIGRET,Disappeared,Stale,LastAttemptAt,ScanFailure,WindowsDiagnostics";
+        const string headers = "AppVersion,ScannedAt,TargetOS,TargetArchitecture,Windows,Architecture,ComputerManufacturer,ComputerModel,Name,Description,Manufacturer,Class,ProblemCode,Problem,Hint,HardwareIds,ShortenedIds,CompatibleIds,DatabaseVendor,DatabaseModel,DatabaseSubsystem,VendorId,DeviceId,SubsystemId,DatabaseSource,DatabaseSnapshot,OfficialSources,DriverProvider,DriverVersion,DriverInf,DNStatus,CONFIGRET,Disappeared,Stale,LastAttemptAt,ScanFailure,WindowsDiagnostics,Presence,PresenceSource,ScanCoverage,SnapshotFreshness,LastHardwareChangeAt,Connection,Scope,IsComplete";
         var csv = new StringBuilder(headers + (includeInstanceId ? ",InstanceId" : "") +
             (options.IncludeDriverKey ? ",DriverKey" : "") + "\r\n");
         var failure = options.Snapshot?.FailedAttempt;
         foreach (var row in rows)
             Append(row);
-        if (rows.Length == 0 && failure is not null)
+        if (rows.Length == 0 && options.Snapshot?.IsStale == true)
             Append(null);
 
         void Append(Row? row)
@@ -198,8 +274,12 @@ public static class Reports
                 match?.SubsystemId ?? "", match?.Source ?? "", match?.Snapshot ?? "",
                 string.Join("\n", row?.OfficialSources.Select(site => $"{labels.Support(site)} {site.Url}") ?? []),
                 row?.DriverProvider ?? "", row?.DriverVersion ?? "", row?.DriverInf ?? "", Hex(row?.DnStatus) ?? "",
-                Hex(row?.ConfigRet) ?? "", row?.Disappeared?.ToString() ?? "", failure is null ? "false" : "true",
-                failure?.AttemptedAt.ToString("O") ?? "", failure?.Describe(labels) ?? "", string.Join("\n", row?.DiagnosticDetails ?? [])];
+                Hex(row?.ConfigRet) ?? "", row?.Disappeared?.ToString() ?? "", options.Snapshot?.IsStale == true ? "true" : "false",
+                failure?.AttemptedAt.ToString("O") ?? "", failure?.Describe(labels) ?? "", string.Join("\n", row?.DiagnosticDetails ?? []),
+                row?.Presence.Describe(labels) ?? "", row?.PresenceSource.ToString() ?? "",
+                options.Snapshot?.ScanCoverage.ToString() ?? "", options.Snapshot?.SnapshotFreshness.ToString() ?? "",
+                options.Snapshot?.LastHardwareChangeAt?.ToString("O") ?? "", row is null ? "" : Connection(row.Topology, labels), options.Scope.ToString(),
+                options.Scope == ReportScope.All && options.Snapshot?.IsComplete == true ? "true" : "false"];
             if (includeInstanceId)
                 cells.Add(row?.InstanceId ?? "");
             if (options.IncludeDriverKey)
@@ -270,7 +350,7 @@ public static class Reports
             html.Append("<p>").Append(E(labels.T("В выбранной области нет устройств.", "No devices in the selected scope."))).Append("</p>");
         foreach (var row in rows)
         {
-            var state = row.State == DeviceState.Problem ? "problem-state" : row.State.ToString().ToLowerInvariant();
+            var state = row.Presence == Presence.NotPresent ? "absent" : row.State == DeviceState.Problem ? "problem-state" : row.State.ToString().ToLowerInvariant();
             html.Append("<article><h2>").Append(E(row.Name)).Append("</h2><p>").Append(E(row.Description))
                 .Append("</p><p>").Append(E($"{row.Manufacturer} / {row.Class}")).Append("</p><p class=\"problem ")
                 .Append(state).Append("\">").Append(E($"{row.ProblemCode} · {row.Problem}".TrimStart(' ', '·'))).Append("</p>");
@@ -343,6 +423,8 @@ public static class Reports
             ("CONFIGRET", Hex(row.ConfigRet))
         ];
         return fields.Where(field => !string.IsNullOrEmpty(field.Value)).Select(field => $"{field.Name} · {field.Value}")
+            .Append($"{labels.T("Присутствие", "Presence")} · {row.Presence.Describe(labels)} ({row.PresenceSource})")
+            .Append(Connection(row.Topology, labels))
             .Concat(row.DiagnosticDetails ?? []);
     }
 
@@ -357,10 +439,39 @@ public static class Reports
         labels.T($"В отчёте: {summary.Total} · Без драйвера: {summary.MissingDriver} · Другие проблемы: {summary.OtherProblems} · Отключены: {summary.Disabled} · Статус недоступен: {summary.StatusUnavailable}",
             $"Included devices: {summary.Total} · Missing driver: {summary.MissingDriver} · Other problems: {summary.OtherProblems} · Disabled: {summary.Disabled} · Status unavailable: {summary.StatusUnavailable}");
 
+    internal static string Connection(DeviceTopology? topology, Labels labels)
+    {
+        if (topology is null)
+            return labels.T("Нет данных о подключении", "Connection not recorded");
+        var link = topology.ParentNodeId is { } parent ? labels.T($"родитель #{parent}", $"parent #{parent}") :
+            topology.ParentOutside ? labels.T("родитель вне отчёта", "parent outside report") :
+            labels.T("родитель не определён", "parent unresolved");
+        return $"#{topology.NodeId} · {link}";
+    }
+
+    internal static string ScopeLine(DiagnosticSnapshot snapshot, Labels labels)
+    {
+        var scope = snapshot.Scope == ReportScope.All && snapshot.IsComplete
+            ? labels.T("Полный снимок", "Complete snapshot") : labels.T("Частичный снимок", "Partial snapshot");
+        var coverage = snapshot.ScanCoverage switch
+        {
+            ScanCoverage.AllRegistered => labels.T("Все зарегистрированные", "All registered"),
+            ScanCoverage.PresentOnly => labels.T("Только присутствующие", "Present only"),
+            _ => labels.T("Охват неизвестен", "Coverage unknown")
+        };
+        var freshness = snapshot.IsStale ? labels.T("Данные устарели", "Stale") :
+            snapshot.SnapshotFreshness == SnapshotFreshness.Current ? labels.T("Актуально при записи", "Current at capture") :
+            snapshot.SnapshotFreshness == SnapshotFreshness.Scanning ? labels.T("Сканирование", "Scanning") :
+            labels.T("Актуальность неизвестна", "Freshness unknown");
+        return $"{scope} · {coverage} · {freshness}";
+    }
+
     private static string Metadata(ComputerInfo computer, Labels labels, ReportOptions options, SearchTarget target) =>
         string.Join(" · ", new[] { computer.Windows, computer.Architecture, computer.Manufacturer, computer.Model,
             options.Snapshot?.Imported == true ? labels.T("Импортированный снимок", "Imported snapshot") : "",
             options.ScanTime is { } time ? $"{labels.T("Сканирование", "Scanned")} {time:O}" : "",
+            options.Snapshot is { } scan ? ScopeLine(scan with { Scope = options.Scope }, labels) : null,
+            options.Snapshot?.LastHardwareChangeAt is { } signal ? $"{labels.T("Изменение PnP", "PnP change")} {signal:O}" : null,
             options.Snapshot?.FailedAttempt?.DescribeStale(options.ScanTime, labels),
             $"{labels.T("Целевая ОС и архитектура", "Target OS and architecture")}: " +
                 (target.Display.Length > 0 ? target.Display : labels.T("не указаны", "unspecified"))

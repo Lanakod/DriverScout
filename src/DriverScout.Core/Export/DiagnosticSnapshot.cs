@@ -6,7 +6,10 @@ public sealed record DiagnosticSnapshot(ComputerInfo Computer, IReadOnlyList<Dev
 {
     public ReportScope EffectiveOriginalScope => OriginalScope ?? Scope;
     public string? EffectiveOriginalVersion => OriginalScope is null ? AppVersion : OriginalAppVersion;
-    public bool IsStale => FailedAttempt is not null;
+    public ScanCoverage ScanCoverage { get; init; }
+    public SnapshotFreshness SnapshotFreshness { get; init; }
+    public DateTimeOffset? LastHardwareChangeAt { get; init; }
+    public bool IsStale => FailedAttempt is not null || SnapshotFreshness is SnapshotFreshness.HardwareChanged or SnapshotFreshness.ScanFailed;
 }
 
 public enum ScanFailureReason { WindowsApi, AccessDenied, DataRead, InvalidData }

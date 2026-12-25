@@ -104,18 +104,18 @@ internal sealed class ExportOptions : Form
         MaximizeBox = false;
         MinimizeBox = false;
         ShowInTaskbar = false;
-        Size = new(620, snapshot?.IsStale == true ? 525 : 420);
+        Size = new(620, snapshot?.IsStale == true ? 555 : 450);
         _scope = Ui.Combo(labels.T("Область отчёта", "Report scope"));
         Ui.Choices(_scope, Enum.GetValues<ReportScope>(), scope => scope switch
         {
             ReportScope.MissingDriver => labels.T("Только без драйвера", "Missing drivers only"),
             ReportScope.AllProblems => labels.Filter(DeviceFilter.AllProblems),
-            ReportScope.CurrentFilter => labels.T("Устройства текущего фильтра", "Currently displayed devices"),
+            ReportScope.CurrentFilter => labels.T("По фильтру (без контекста дерева)", "Filter matches (exclude tree context)"),
             ReportScope.All => labels.Filter(DeviceFilter.All),
             _ => labels.Filter(DeviceFilter.Actionable)
         }, initialScope);
-        _instance = Option("Device Instance ID и идентификаторы с серийными номерами",
-            "Device Instance IDs and identifiers that can carry serial numbers");
+        _instance = Option("Instance ID и серийные номера. В JSON также пути, расположение и ContainerId",
+            "Instance IDs and serials. JSON includes paths, location and ContainerId too");
         _driverKey = Option("Ключ драйвера (DriverKey)", "Driver key (DriverKey)");
         _logExcerpt = Option("Очищенная выдержка SetupAPI (уровни и коды)", "Sanitized SetupAPI excerpt (severity and codes)");
         _logExcerpt.Enabled = snapshot?.Devices.Any(d => d.Installation?.SanitizedExcerpt is { Length: > 0 }) == true;
@@ -138,6 +138,8 @@ internal sealed class ExportOptions : Form
             body.Add(warning);
         }
 
+        if (snapshot?.SnapshotFreshness == SnapshotFreshness.HardwareChanged)
+            body.Add(Ui.Label(labels.T("Изменения PnP: данные могли устареть.", "PnP changes: snapshot may be stale."), Ui.TextStyle.Heading));
         body.Add(Ui.Label(labels.T("Профиль для передачи", "Sharing profile"), Ui.TextStyle.Heading));
         var preview = Ui.Label(labels.T(
             "В отчёте: сведения о ПК, устройствах и драйверах, диагностические данные. HTML и JSON включают встроенные поисковые ссылки.",

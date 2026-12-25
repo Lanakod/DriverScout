@@ -10,6 +10,7 @@ internal sealed class DeviceDetails : TableLayoutPanel
     private readonly Ui.Surface _empty = Ui.Card(16);
     private readonly Ui.Surface _summary = Ui.Card(10);
     private readonly Ui.Surface _searchCard = Ui.Card(10);
+    private string? _shareableDiagnostics;
     private readonly Label _diagnostics = Ui.Label("");
     private readonly Button _copyMatch;
     private readonly Button _searchMatch;
@@ -174,7 +175,7 @@ internal sealed class DeviceDetails : TableLayoutPanel
         _search.SetComputer(computer);
     }
 
-    internal void SetDevice(Device? device, string empty, IdKind preferred, bool showUnknown = false)
+    internal void SetDevice(Device? device, string empty, IdKind preferred, bool showUnknown = false, TopologyNode? connection = null)
     {
         var keepSearch = !string.IsNullOrEmpty(device?.InstanceId) &&
             device.InstanceId.Equals(_device?.InstanceId, StringComparison.OrdinalIgnoreCase);
@@ -194,12 +195,13 @@ internal sealed class DeviceDetails : TableLayoutPanel
             }
 
             _name.Text = string.IsNullOrWhiteSpace(device.Name) ? T("Неизвестное устройство", "Unknown device") : device.Name;
-            _problem.Text = device.Status.ProblemCode is { } code
+            _problem.Text = device.IsAbsent ? device.Presence.Describe(_labels) : device.Status.ProblemCode is { } code
                 ? $"{T("Код", "Code")} {code}  ·  {_labels.Problem(device.Status)}"
                 : _labels.Problem(device.Status);
-            _problem.ForeColor = UiTheme.Status(device.Status.State);
+            _problem.ForeColor = device.IsAbsent ? UiTheme.Colors.Muted : UiTheme.Status(device.Status.State);
             UpdateIcon(device);
-            _hint.Text = _labels.DiagnosticHint(device) ?? "";
+            _hint.Text = device.IsAbsent ? T("Запись Windows. Это не признак неисправности.",
+                "Windows registration. Absence alone does not indicate a fault.") : _labels.DiagnosticHint(device) ?? "";
             _hint.Visible = _hint.Text.Length > 0;
             _metadata.Text = $"{T("Производитель", "Manufacturer")}: {Available(device.Manufacturer)}  ·  {T("Класс", "Class")}: {Available(device.Class)}";
             _description.Text = device.Description.Trim();
@@ -215,6 +217,9 @@ internal sealed class DeviceDetails : TableLayoutPanel
             _techValues[5].Text = Available(device.DriverVersion);
             _techValues[6].Text = Available(device.DriverInf);
             var lines = device.Diagnostics?.Lines(device, _labels).ToList() ?? [];
+            lines.Add($"{device.Presence.Describe(_labels)} · {device.PresenceSource}");
+            if (status.Disappeared == true)
+                lines.Add(T("Устройство исчезло во время чтения.", "Device disappeared during the scan."));
             lines.Insert(0, "Windows · " + Available(device.Name));
             if (device.Diagnostics is null)
                 lines.Add(T("Расширенные свойства не записаны.", "Extended properties were not recorded."));
@@ -229,6 +234,9 @@ internal sealed class DeviceDetails : TableLayoutPanel
                 lines.AddRange(history.Lines(_labels));
             else
                 lines.Add(T("SetupAPI · Данных об установке пока нет.", "SetupAPI · No installation history recorded."));
+            _shareableDiagnostics = string.Join(Environment.NewLine, lines);
+            if (connection is not null)
+                AddConnections(lines, connection);
             _diagnostics.Text = string.Join(Environment.NewLine, lines);
             _copyMatch.Enabled = _searchMatch.Enabled = !string.IsNullOrWhiteSpace(device.Diagnostics?.MatchingDeviceId);
             _propertyIssues.Text = PropertyIssues(device);
@@ -279,6 +287,35 @@ internal sealed class DeviceDetails : TableLayoutPanel
         }));
     }
 
+    private void AddConnections(List<string> lines, TopologyNode node)
+    {
+        lines.Add(T("Подключение Windows PnP · по данным снимка", "Windows PnP connection · snapshot only"));
+        var parent = node.Parent is { } p ? $"#{p.Number} {p.Device.Name}" : ConnectionTree.Reason(node.Quality, _labels);
+        lines.Add(T("Родитель", "Parent") + " · " + parent);
+        if (node.Device.Topology is not { } data)
+        {
+            lines.Add(T("Топология не записана.", "Topology was not recorded."));
+            return;
+        }
+
+        void Field(string name, object? value)
+        {
+            if (value is not null && value.ToString() is { Length: > 0 } text)
+                lines.Add(name + " · " + text);
+        }
+
+        Field("ParentInstanceId", data.ParentInstanceId);
+        Field(T("Шина (GUID)", "Bus type (GUID)"), data.BusTypeGuid);
+        Field("Enumerator", data.EnumeratorName);
+        Field("LocationInfo", data.LocationInfo);
+        foreach (var path in data.LocationPaths ?? [])
+            Field("LocationPaths", path);
+        Field("BusNumber", data.BusNumber);
+        Field("Address", data.Address is { } address ? $"0x{address:X8}" : null);
+        Field("RemovalPolicy", data.RemovalPolicy);
+        Field("ContainerId", data.ContainerId);
+    }
+
     private void CopyDiagnostics()
     {
         if (_device is not { } device)
@@ -288,7 +325,7 @@ internal sealed class DeviceDetails : TableLayoutPanel
             $"DriverScout {Program.Version}", device.Name, _problem.Text, status.Result is { } result ? $"CONFIGRET 0x{result:X8}" : "",
             status.Flags is { } flags ? $"DN Status 0x{flags:X8}" : "", _identitySource.Text,
             string.Join(Environment.NewLine, device.HardwareIds), string.Join(Environment.NewLine, device.CompatibleIds),
-            device.DriverProvider, device.DriverVersion, device.DriverInf, _diagnostics.Text, PropertyIssues(device)
+            device.DriverProvider, device.DriverVersion, device.DriverInf, _shareableDiagnostics, PropertyIssues(device)
         }.Where(s => !string.IsNullOrWhiteSpace(s)));
         if (Ui.Copy(this, text, _labels))
             _message(T("Диагностика скопирована.", "Diagnostics copied."));
@@ -312,7 +349,7 @@ internal sealed class DeviceDetails : TableLayoutPanel
     private void UpdateIcon(Device device)
     {
         _icon.Image?.Dispose();
-        _icon.Image = Glyphs.Image(Glyphs.Device(device), UiTheme.Status(device.Status.State), Ui.Dip(this, 24));
+        _icon.Image = Glyphs.Image(Glyphs.Device(device), device.IsAbsent ? UiTheme.Colors.Muted : UiTheme.Status(device.Status.State), Ui.Dip(this, 24));
     }
 
     protected override void Dispose(bool disposing)

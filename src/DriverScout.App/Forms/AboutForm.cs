@@ -42,6 +42,9 @@ internal sealed class AboutForm : Form
             });
         heading.Controls.Add(Ui.Label($"DriverScout {Program.Version}", Ui.TextStyle.Title));
         card.Add(heading);
+        var release = Ui.Label("Hardware Topology & Performance", Ui.TextStyle.Heading);
+        Ui.Wrap(release, card);
+        card.Add(release);
         var description = Ui.Label(T("Офлайн-диагностика устройств Windows и поиск источников драйверов.",
             "Offline Windows device diagnostics and driver-source lookup."));
         Ui.Wrap(description, card);
