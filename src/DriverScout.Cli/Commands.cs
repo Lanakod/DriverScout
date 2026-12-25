@@ -17,6 +17,8 @@ public sealed class Commands(TextWriter output, TextWriter errors, Func<Cancella
         --help | --version | --licenses
         scan [--missing | --problems | --all] [--include-non-present] [--format txt|csv|json|html] [--output FILE|-]
              [--include-instance-ids] [--include-driver-key] [--fail-on-missing]
+        topology [--input REPORT.json] [--device NAME|#N] [--depth 0..128] [--include-non-present]
+                 [--include-instance-ids] [--format txt|json] [--output FILE|-]
         search --id ID [--format txt|json]
         decode --id ID [--format txt|json]
         diagnostics --instance-id ID [--input REPORT.json] [--setupapi-log | --log-file PATH]
@@ -44,6 +46,7 @@ public sealed class Commands(TextWriter output, TextWriter errors, Func<Cancella
             return command switch
             {
                 "scan" => await Scan(options, cancellation),
+                "topology" => await Topology(options, cancellation),
                 "search" => await Search(options, cancellation),
                 "decode" => await Decode(options, cancellation),
                 "diagnostics" => await Diagnostics(options, cancellation),
@@ -72,6 +75,45 @@ public sealed class Commands(TextWriter output, TextWriter errors, Func<Cancella
         {
             return await Error(1, ex.Message);
         }
+    }
+
+    private async Task<int> Topology(Dictionary<string, string?> options, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var limit = TopologyIndex.MaxDepth;
+        if (options.TryGetValue("--depth", out var value) &&
+            (!int.TryParse(value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture,
+                out limit) || limit > TopologyIndex.MaxDepth))
+            throw new ArgumentException($"Depth must be 0..{TopologyIndex.MaxDepth}.");
+
+        var registered = options.ContainsKey("--include-non-present");
+        DiagnosticSnapshot snapshot;
+        if (options.TryGetValue("--input", out var path))
+        {
+            if (registered)
+                throw new ArgumentException("--include-non-present is for local enumeration. Reports retain their own coverage.");
+            snapshot = await ReportImport.ReadAsync(path!, token);
+        }
+        else
+        {
+            var start = DateTimeOffset.UtcNow;
+            try
+            {
+                var reader = registered ? scanRegistered ?? throw new IOException("Registered device scan unavailable.") : scan;
+                snapshot = new(computer(), reader(token), ReportScope.All, true, true, start, version)
+                {
+                    ScanCoverage = registered ? ScanCoverage.AllRegistered : ScanCoverage.PresentOnly
+                };
+            }
+            catch (Exception ex) when (ex is Win32Exception or IOException or UnauthorizedAccessException)
+            {
+                return await Error(5, "Scan failed: " + ex.Message);
+            }
+        }
+
+        var result = TopologyOutput.Render(snapshot, options.GetValueOrDefault("--device"), limit,
+            options.ContainsKey("--include-instance-ids"), Format(options), token);
+        return await Write(result, options.GetValueOrDefault("--output"), 0, token);
     }
 
     private async Task<int> Scan(Dictionary<string, string?> options, CancellationToken cancellation)
@@ -263,11 +305,13 @@ public sealed class Commands(TextWriter output, TextWriter errors, Func<Cancella
     private static Dictionary<string, string?> Parse(string command, string[] arguments)
     {
         string[] flags = command == "scan" ? ["--missing", "--problems", "--all", "--include-non-present", "--include-instance-ids", "--include-driver-key", "--fail-on-missing"] :
+            command == "topology" ? ["--include-non-present", "--include-instance-ids"] :
             command == "diagnostics" ? ["--setupapi-log", "--include-log-excerpt"] :
             command == "inspect" ? ["--details"] : [];
         string[] values = command switch
         {
             "scan" => ["--format", "--output", "--os", "--arch", "--provider"],
+            "topology" => ["--input", "--device", "--depth", "--format", "--output"],
             "search" => ["--id", "--format", "--os", "--arch", "--provider"],
             "decode" => ["--id", "--format"],
             "diagnostics" => ["--instance-id", "--input", "--log-file", "--format", "--output"],
