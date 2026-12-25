@@ -36,3 +36,13 @@ Support links carry a page kind independently of whether the source is the compo
 Each device may carry diagnostics with problemStatus (unsigned NTSTATUS), matchingDeviceId, driverRank (unsigned), driverDate, driverDescription, driverInfSection, busReportedDeviceDescription, deviceService and statusMessage. Preserve zero separately from missing. Match classification is derived against captured IDs. See [field interpretation](DIAGNOSTICS.md).
 
 Optional installation contains origin (Local or Supplied), checkedAt, state (Found, NotFound, Unavailable or MissingInstance), limited, optional manualInstance, last and lastCompleted. Attempts contain started, ended, outcome (Success, Failed, Incomplete or Unknown), exitCode, infFiles, warnings, errors, codes and limited. Timestamps within attempts use source wall time. The separately enabled sanitizedExcerpt retains restricted diagnostic markers only. Raw log sections and log paths stay outside the report. Imported history describes a past observation. Absent extensions in earlier reports supply no Windows evidence.
+
+## Optional schema 3 connection data
+
+See [PnP interpretation](TOPOLOGY.md). Each device may have a flat topology object. Earlier snapshots have no recorded connections. Import forces report origin, even when the file claims to be local. No native lookup supplements an imported link.
+
+- nodeId and parentNodeId are positive report-local integers (1–10,000). Each row has at most one parent. Export renumbers the selected rows. A local number is meaningless across files and cannot identify the computer.
+- parentOutside indicates a missing reference, including a parent excluded by scope. Missing data cannot prove physical absence. Unresolved, duplicate and cyclic relationships are detached. Depth is capped at 128 edges. Re-export retains only resolved links and the outside marker.
+- enumeratorName (known buses), busTypeGuid (GUID), busNumber, address and removalPolicy (unsigned 32-bit) can be included by default. Numeric values are native bus properties.
+- parentInstanceId, containerId (GUID), locationInfo, locationPaths (string array) and arbitrary enumerator text require explicit Instance ID inclusion. Treat these as sensitive. The default profile can still reveal device combinations, relationships and free-form text.
+- The existing file, array, string and JSON nesting limits apply. Parent links never use hardware identifiers, device names, container IDs or imported paths.
