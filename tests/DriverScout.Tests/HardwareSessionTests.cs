@@ -179,6 +179,133 @@ public sealed class HardwareSessionTests
         Assert.False(session.Scanning);
     }
 
+    private static (DiagnosticSnapshot Before, DiagnosticSnapshot After, SnapshotDiff Candidate) Repair()
+    {
+        var before = Local(Presence.Present);
+        var broken = before.Devices[0] with { Status = new(0, DeviceStatus.HasProblem, 28) };
+        before = before with { Devices = [broken] };
+        var after = Local(Presence.Present);
+        var candidate = SnapshotComparison.Compare(before, after);
+        Assert.Equal(1, candidate.Fixed);
+        return (before, after, candidate);
+    }
+
+    [Fact]
+    public void EventBetweenComparisonAndCommitSuppressesConfidentSummary()
+    {
+        using var session = new HardwareSession { Monitoring = true };
+        Assert.True(session.TryBegin(false, true));
+        var (before, after, candidate) = Repair();
+        session.Record(HardwareAction.Removed);
+        session.Finish(true, candidate);
+        Assert.Null(session.CurrentComparison);
+        var stale = session.Describe(after);
+        Assert.Equal(SnapshotFreshness.HardwareChanged, stale.SnapshotFreshness);
+        var conservative = SnapshotComparison.Compare(before, stale);
+        Assert.Equal(0, conservative.Fixed);
+        Assert.Equal(ChangeKind.Uncertain, Assert.Single(conservative.Changes).Kind);
+    }
+
+    [Fact]
+    public void EventInvalidatesCommitBeforeUiAcknowledgesWake()
+    {
+        using var session = new HardwareSession { Monitoring = true };
+        var (_, after, candidate) = Repair();
+        Assert.True(session.TryBegin(false, true));
+        session.Finish(true, candidate);
+        Assert.Same(candidate, session.CurrentComparison);
+        session.Record(HardwareAction.Started);
+        Assert.Null(session.CurrentComparison);
+        session.Acknowledge();
+        Assert.True(session.Describe(after).IsStale);
+        Assert.True(session.TryBegin(false, true));
+        session.Finish(true, candidate);
+        Assert.Same(candidate, session.CurrentComparison);
+        session.ClearComparison();
+        Assert.Null(session.CurrentComparison);
+    }
+
+    [Fact]
+    public async Task ConcurrentCommitAndRecordCannotLeaveAStaleComparison()
+    {
+        var (_, after, candidate) = Repair();
+        using var session = new HardwareSession { Monitoring = true };
+        for (int i = 0; i < 50; i++)
+        {
+            Assert.True(session.TryBegin(false, true));
+            await Task.WhenAll(Task.Run(() => session.Finish(true, candidate)),
+                Task.Run(() => session.Record(HardwareAction.Removed)));
+            Assert.True(session.Describe(after).IsStale);
+            Assert.Null(session.CurrentComparison);
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void NewGenerationAfterFailureCanScheduleWithoutErasingFailure(bool duringScan)
+    {
+        long time = 0;
+        using var session = new HardwareSession(ticks: () => time) { Automatic = true, Monitoring = true };
+        var snapshot = Local() with { FailedAttempt = new(DateTimeOffset.UtcNow, ScanFailureReason.WindowsApi) };
+        session.Record(HardwareAction.Removed);
+        time += HardwareSession.QuietMilliseconds;
+        Assert.True(session.TryBegin(true, true, session.Delay == 0));
+        if (duringScan)
+            session.Record(HardwareAction.Started);
+        Assert.False(session.CanAutoRefresh);
+        session.Finish(false);
+        Assert.Equal(duringScan, session.CanAutoRefresh);
+        if (!duringScan)
+        {
+            Assert.False(session.TryBegin(true, true));
+            session.Record(HardwareAction.Started);
+        }
+        Assert.Equal(SnapshotFreshness.ScanFailed, session.Describe(snapshot).SnapshotFreshness);
+        Assert.True(session.CanAutoRefresh);
+        Assert.False(session.TryBegin(true, true, session.Delay == 0));
+        time += HardwareSession.QuietMilliseconds;
+        Assert.True(session.TryBegin(true, true, session.Delay == 0));
+        Assert.False(session.TryBegin(false, true));
+        session.Finish(false);
+        Assert.False(session.CanAutoRefresh);
+        session.Record(HardwareAction.Removed);
+        Assert.True(session.TryBegin(true, true));
+        session.Record(HardwareAction.Started);
+        session.Finish(false);
+        Assert.True(session.Paused);
+        Assert.False(session.CanAutoRefresh);
+    }
+
+    [Fact]
+    public async Task ClosingDuringInFlightCallbackRejectsLatePublicationAndRefresh()
+    {
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var session = new HardwareSession(() =>
+        {
+            entered.SetResult();
+            release.Task.GetAwaiter().GetResult();
+        })
+        { Automatic = true, Monitoring = true };
+        var (_, _, candidate) = Repair();
+        Assert.True(session.TryBegin(false, true));
+        var callback = Task.Run(() => session.Record(HardwareAction.Removed));
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            session.Dispose();
+        }
+        finally { release.TrySetResult(); }
+        await callback;
+        session.Acknowledge();
+        session.Finish(true, candidate);
+        session.Record(HardwareAction.Started);
+        Assert.Null(session.CurrentComparison);
+        Assert.False(session.CanAutoRefresh);
+        Assert.Empty(session.Events());
+    }
+
     [Fact]
     public void DisposalIsIdempotentAndLateSignalsAreIgnored()
     {

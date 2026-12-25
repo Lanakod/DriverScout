@@ -14,15 +14,19 @@ internal sealed partial class MainForm
     private readonly ToolStripMenuItem _journal = new();
     private PresenceView _presenceView;
     private PresenceView _localView;
-    private bool _shuttingDown;
+    private volatile bool _shuttingDown;
     private uint? _monitorError;
 
     private void ConfigurePresence()
     {
         _session = new HardwareSession(() =>
         {
-            if (!IsDisposed && IsHandleCreated)
-                BeginInvoke(HardwareChanged);
+            // The session may already have copied its wake delegate when shutdown starts.
+            if (!_shuttingDown && !IsDisposed && IsHandleCreated)
+            {
+                try { BeginInvoke(HardwareChanged); }
+                catch (InvalidOperationException) when (_shuttingDown || IsDisposed || !IsHandleCreated) { }
+            }
         });
         _presenceMenu.Text = T("Присутствие устройств", "Device presence");
         foreach (var mode in Enum.GetValues<PresenceView>())
@@ -79,14 +83,15 @@ internal sealed partial class MainForm
     }
 
     private bool CanRefresh => !_shuttingDown && Enabled && !_closing.IsCancellationRequested && !_scanning && !_importing &&
-        _openedReport is null && _history.Latest is not null && _session.Automatic && _session.Monitoring && !_session.Paused && _session.HasPendingChange;
+        _openedReport is null && (_history.Latest is not null || _history.Failure is not null) && _session.CanAutoRefresh;
 
     private void ScheduleRefresh()
     {
         if (_shuttingDown)
             return;
         _debounce.Stop();
-        if (CanRefresh && _session.Describe(_history.Latest!).SnapshotFreshness == SnapshotFreshness.HardwareChanged)
+        // Failed scans retain their error even when a newer notification needs a retry.
+        if (CanRefresh)
         {
             _debounce.Interval = Math.Max(1, _session.Delay);
             _debounce.Start();
@@ -95,8 +100,11 @@ internal sealed partial class MainForm
 
     private void HardwareChanged()
     {
+        if (_shuttingDown || IsDisposed)
+            return;
         _session.Acknowledge();
-        if (_shuttingDown || IsDisposed || _openedReport is not null || _importing)
+        InvalidateStaleComparison();
+        if (_openedReport is not null || _importing)
             return;
         UpdateFreshness();
         ScheduleRefresh();

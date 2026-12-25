@@ -376,6 +376,7 @@ internal sealed partial class MainForm : Form
 
     private void Notify(string message)
     {
+        _showingComparison = false;
         _notice.Text = message;
         _notice.ToolTipText = message;
         _notice.Visible = message.Length > 0;
@@ -421,10 +422,10 @@ internal sealed partial class MainForm : Form
             }, token);
             if (IsDisposed || token.IsCancellationRequested)
                 return;
-            _session.Finish(true);
+            _session.Finish(true, ReferenceEquals(baseline, _history.Baseline) ? diff : null);
             snapshot = _session.Describe(snapshot);
             _session.Confirm(_history.Latest, snapshot);
-            RememberLocalScan(snapshot, ReferenceEquals(baseline, _history.Baseline) ? diff : null);
+            RememberLocalScan(snapshot);
             _devices = snapshot.Devices as Device[] ?? snapshot.Devices.ToArray();
             if (restoreSelection is { Length: > 0 } selected)
                 _previousDevice = Connections.Find(selected)?.Device;
@@ -432,6 +433,12 @@ internal sealed partial class MainForm : Form
             _hasScan = true;
             UpdateFreshness();
             Populate();
+            if (_session.CurrentComparison is { } comparison)
+            {
+                Notify(comparison.Summary(_labels));
+                _showingComparison = true;
+                InvalidateStaleComparison();
+            }
             _status.Text = T("Сканирование завершено", "Scan complete");
         }
         catch (OperationCanceledException) when (_closing.IsCancellationRequested) { }

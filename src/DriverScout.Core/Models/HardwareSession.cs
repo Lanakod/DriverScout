@@ -12,6 +12,7 @@ public sealed class HardwareSession : IDisposable
     private readonly Lock _gate = new();
     private readonly Queue<HardwareEvent> _events = new();
     private long _generation;
+    private SnapshotDiff? _comparison;
     private long _started;
     private long _completed;
     private long _lastAttempt;
@@ -35,6 +36,19 @@ public sealed class HardwareSession : IDisposable
     }
     public bool Monitoring { get; set; }
     public bool Automatic { get; set; }
+    // Record invalidates an already published result before the UI wake-up is queued.
+    public SnapshotDiff? CurrentComparison { get { lock (_gate) return _comparison; } }
+    public void ClearComparison()
+    {
+        lock (_gate)
+            _comparison = null;
+    }
+
+    private bool RefreshEligible => !_closed && !_scanning && Automatic && Monitoring &&
+        _generation != _lastAttempt && _attempts < 3;
+
+    public bool CanAutoRefresh { get { lock (_gate) return RefreshEligible; } }
+
     public bool Scanning { get { lock (_gate) return _scanning; } }
     public bool HasPendingChange { get { lock (_gate) return !_closed && _generation != _lastAttempt; } }
     public bool Paused { get { lock (_gate) return _attempts >= 3 && _generation != _completed; } }
@@ -52,6 +66,7 @@ public sealed class HardwareSession : IDisposable
                 _attempts = 0;
             _lastSignal = tick;
             _generation++;
+            _comparison = null;
             _lastChange = DateTimeOffset.UtcNow;
             if (action != _batch || gap >= QuietMilliseconds)
             {
@@ -92,19 +107,24 @@ public sealed class HardwareSession : IDisposable
                 return false;
             if (automatic)
             {
-                if (!Automatic || !Monitoring || !quiet || _generation == _lastAttempt || _attempts >= 3)
+                if (!quiet || !RefreshEligible)
                     return false;
                 _attempts++;
             }
             else
                 _attempts = 0;
             _lastAttempt = _started = _generation;
+            _comparison = null;
             _scanning = true;
             return true;
         }
     }
 
-    public void Finish(bool success)
+    public void Finish(bool success) => Finish(success, null);
+
+    // Commit the comparison in the same critical section as the successful generation.
+    // No controls, native calls or comparison work under this lock.
+    public void Finish(bool success, SnapshotDiff? candidate)
     {
         lock (_gate)
         {
@@ -112,7 +132,11 @@ public sealed class HardwareSession : IDisposable
                 return;
             _scanning = false;
             if (success)
+            {
                 _completed = _started;
+                if (_generation == _completed)
+                    _comparison = candidate;
+            }
         }
     }
 
@@ -190,6 +214,7 @@ public sealed class HardwareSession : IDisposable
         lock (_gate)
         {
             _closed = true;
+            _comparison = null;
             _scanning = false;
             _wake = null;
             _events.Clear();

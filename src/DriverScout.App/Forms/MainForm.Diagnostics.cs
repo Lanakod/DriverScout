@@ -36,7 +36,18 @@ internal sealed partial class MainForm
         form.ShowDialog(this);
     }
     private readonly LocalScanHistory _history = new();
-    private SnapshotDiff? _localDiff;
+    private bool _showingComparison;
+    private ComparisonForm? _activeLocalComparison;
+
+    private void InvalidateStaleComparison()
+    {
+        if (_session.CurrentComparison is not null)
+            return;
+        if (_showingComparison)
+            Notify("");
+        if (_activeLocalComparison is { Visible: true } dialog)
+            dialog.Close();
+    }
     private ToolStripMenuItem _byConnection = null!;
     private ToolStripMenuItem _multiple = null!;
     private readonly HashSet<Device> _processed = new(ReferenceEqualityComparer.Instance);
@@ -56,14 +67,14 @@ internal sealed partial class MainForm
             if (_openedReport is null && _history.Latest is not null && !_scanning)
             {
                 _history.SaveBaseline();
-                _localDiff = null;
+                _session.ClearComparison();
                 Notify(T("Базовый снимок сохранён в памяти.", "Baseline snapshot saved in memory."));
             }
         });
         _additional.Items.Add(T("Сбросить сравнение", "Reset comparison"), null, (_, _) =>
         {
             _history.ClearBaseline();
-            _localDiff = null;
+            _session.ClearComparison();
             Notify(T("Базовый снимок сброшен.", "Baseline snapshot cleared."));
         });
         _additional.Items.Add(new ToolStripSeparator());
@@ -254,7 +265,7 @@ internal sealed partial class MainForm
         Populate();
     }
 
-    private void RememberLocalScan(DiagnosticSnapshot next, SnapshotDiff? diff)
+    private void RememberLocalScan(DiagnosticSnapshot next)
     {
         if (_history.Latest is not null && _processed.Count > 0)
         {
@@ -266,9 +277,6 @@ internal sealed partial class MainForm
         _list.ClearExpanded();
         _installations.Clear();
         _history.RecordSuccess(next);
-        _localDiff = diff;
-        if (diff is not null)
-            Notify(diff.Summary(_labels));
     }
 
     private async Task CompareCurrent()
@@ -288,13 +296,26 @@ internal sealed partial class MainForm
             Notify(T("Для сравнения нужен повторный скан.", "Rescan to compare with the baseline."));
             return;
         }
-        if (!current.IsStale && _localDiff is { } diff)
+        if (!current.IsStale && _session.CurrentComparison is { } diff)
         {
             using var dialog = new ComparisonForm(_labels, diff);
-            dialog.ShowDialog(this);
+            // Creating a large dialog may take time. Revalidate at the point of display.
+            if (ReferenceEquals(_session.CurrentComparison, diff))
+            {
+                dialog.Load += (_, _) =>
+                {
+                    if (!ReferenceEquals(_session.CurrentComparison, diff))
+                        dialog.DialogResult = DialogResult.Cancel;
+                };
+                _activeLocalComparison = dialog;
+                try { dialog.ShowDialog(this); }
+                finally { _activeLocalComparison = null; }
+                return;
+            }
         }
-        else
-            await ShowDiff(baseline, current);
+        // Never start an unguarded, confident local comparison after an await.
+        if (CurrentSnapshot is { Imported: false, IsStale: true } stale)
+            await ShowDiff(baseline, stale);
     }
 
     private async Task CompareReports()
