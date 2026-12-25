@@ -26,7 +26,9 @@ The event window shows a point-in-time view of the last 200 batches or confirmat
 
 ## Validation
 
-Windows 11 x64, standard account. 240 present and 90 non-present registrations. All 90 absent instance IDs matched a read-only PnPUtil disconnected enumeration. Registration and teardown exercised on Windows. The RU dark and EN light WinForms smoke tests switched table/tree, changed coverage and injected a burst through the session input. Refresh preserved selection and filter. Physical USB insertion and removal remain unverified.
+Windows 11 x64, standard account. 240 present and 90 non-present registrations. All 90 absent instance IDs matched a read-only PnPUtil disconnected enumeration. Registration and teardown exercised on Windows. The RU dark and EN light WinForms smoke tests switched table/tree, changed coverage and injected a burst through the session input. Refresh preserved selection and filter.
+
+The owner confirmed physical USB connection and disconnection and tested moving the window between monitors with different DPI settings in Portable v0.1.7 (b544403). The checklist below describes further steps. Individual journal entries and refresh timings were not reported by the owner.
 
 ## Manual USB acceptance
 
