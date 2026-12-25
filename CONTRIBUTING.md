@@ -12,6 +12,8 @@ Use the repository's EditorConfig settings. Keep WinForms and Windows API calls 
 
 Use [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) in English. Open a pull request against `dev` with a linked issue, test results and screenshots for UI changes. Remove merged topic branches after checking for outstanding work.
 
-Open release PRs from `dev` to `master`. Publish only after explicit owner approval by tagging a commit in the history of `master`. After publication, merge `master` back into `dev` through a PR. Preserve both branches and their history.
+Open release PRs from `dev` to `master`. Obtain explicit owner approval before creating a release tag on a commit in the history of `master`. After publication, merge `master` back into `dev` through a PR. Preserve both branches and their history.
+
+Dependabot targets `dev` for weekly NuGet and GitHub Actions version updates. Security updates target the default branch (`master`). Bring merged security fixes back into `dev` via a merge PR.
 
 Contributions must comply with [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE). Check the license of any test or production dependency and document additions in the pull request.
