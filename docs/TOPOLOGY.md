@@ -1,6 +1,6 @@
 # Devices by connection
 
-Choose All devices and clear search to see the entire available snapshot. Toggle Devices by connection through the additional actions menu. Arrow keys navigate and expand branches. Enter toggles a branch or loads the next page. Go to parent selects the recorded parent. Toggle back to restore the table. Grouping and multi-selection apply to the table.
+Choose All devices and clear search to see the entire available snapshot. Use the table/tree button or Ctrl+T. The additional actions menu still offers Devices by connection. When space runs out, use the toolbar overflow or keyboard. Arrow keys navigate and expand branches. Enter toggles a branch or loads the next page. Alt+Up selects the recorded parent. Ctrl+F focuses search, Enter selects the result pane. A temporary filter can hide a selected device. Clearing it restores the prior selection if it still exists and no new row was chosen. A rescan restores only an unambiguous instance match. Earlier report numbers have no authority in a new scan. Toggle back to restore the table. Grouping and multi-selection apply to the table.
 
 The filter counts matching devices only. Context nodes show the ancestors needed to reach matches. Branch counts include the current node and all recorded descendants with a problem, missing driver or disabled state, including hidden rows. A partial report can undercount problems. The number beside each name is local to this view.
 

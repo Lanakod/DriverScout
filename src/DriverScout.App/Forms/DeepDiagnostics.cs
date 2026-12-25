@@ -58,7 +58,7 @@ internal sealed class TicketForm : Form
         AutoScaleMode = AutoScaleMode.Dpi;
         var body = Ui.Stack(12);
         var sections = SupportCard.Fields(device, snapshot.Computer, labels, Program.Version, snapshot.ScannedAt,
-            snapshot.Imported, snapshot.IsStale);
+            snapshot.Imported, snapshot.IsStale, snapshot);
         body.Add(Ui.Label(Text, Ui.TextStyle.Heading));
         var note = Ui.Label(T("Снимите отметки с ненужных полей. Проверьте текст перед отправкой.",
             "Uncheck fields to omit them. Review the text before sharing."), Ui.TextStyle.Muted);

@@ -29,7 +29,11 @@ Open **Device presence** in the additional actions menu. **Not present** lists r
 
 After a PnP notification, press F5 to refresh. Automatic rescanning is opt-in for the session. Open the hardware event journal from the same menu. [Coverage, freshness and limitations](docs/PRESENCE.md)
 
-Choose **Devices by connection** from the additional actions menu. Search and filters keep ancestors visible. Use **Go to parent** to move up one level. Select all devices for the broadest view. Advanced details show location paths and bus properties. [Scope and privacy](docs/TOPOLOGY.md)
+**0.1.7 · Hardware Topology & Performance** is in review. Check Releases for published builds.
+
+Use the toolbar above the list to switch table/tree (Ctrl+T), pick presence (Ctrl+Shift+P) and open local events (Ctrl+J). F5 refreshes local data or returns from an imported report. Text identifies the source and freshness. Automatic scanning is opt-in. [Performance results](docs/PERFORMANCE.md).
+
+Choose **Devices by connection** (Ctrl+T). Search and filters keep ancestors visible. Use **↑ Parent** (Alt+↑) to move up one level. Select all devices for the broadest view. Advanced details show location paths and bus properties. [Scope and privacy](docs/TOPOLOGY.md)
 
 In 0.1.5 open device details for Windows status and ID matches. Request installation history on demand. Decode multiple IDs offline, preview the destination and choose support card fields. Sort using column headers. Launch the GUI with `--no-save-settings` to suppress settings writes.
 
@@ -94,6 +98,13 @@ Files in the [latest published release](https://github.com/Lanakod/DriverScout/r
 - **DriverScout-x64-Lite.exe** — compact build using the installed .NET Desktop Runtime.
 - **DriverScout-cli-x64.exe** — self-contained command-line diagnostics.
 - **SHA256SUMS.txt** — checksums. Compare them with `Get-FileHash -Algorithm SHA256 .\DriverScout*.exe`.
+
+## Explore a saved tree
+
+    .\\DriverScout-cli-x64.exe topology --input report.json --depth 3
+    .\\DriverScout-cli-x64.exe topology --input report.json --device "#2" --format json
+
+Numbers belong to the supplied snapshot only. File mode uses only the report. [CLI reference](docs/CLI.md) · [Release notes](docs/RELEASE-0.1.7.md).
 
 ## Quick start
 
