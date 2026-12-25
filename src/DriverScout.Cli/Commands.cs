@@ -6,7 +6,8 @@ using DriverScout.Core;
 namespace DriverScout.Cli;
 
 public sealed class Commands(TextWriter output, TextWriter errors, Func<CancellationToken, Device[]> scan,
-    Func<ComputerInfo> computer, string version)
+    Func<ComputerInfo> computer, string version,
+    Func<string, string?, bool, CancellationToken, Task<LogAnalysis>>? readLog = null)
 {
     private static readonly Labels English = new("en");
 
@@ -16,7 +17,10 @@ public sealed class Commands(TextWriter output, TextWriter errors, Func<Cancella
         scan [--missing | --problems | --all] [--format txt|csv|json|html] [--output FILE|-]
              [--include-instance-ids] [--include-driver-key] [--fail-on-missing]
         search --id ID [--format txt|json]
-        inspect --input REPORT.json [--format txt|json]
+        decode --id ID [--format txt|json]
+        diagnostics --instance-id ID [--input REPORT.json] [--setupapi-log | --log-file PATH]
+                    [--include-log-excerpt] [--format txt|json] [--output FILE|-]
+        inspect --input REPORT.json [--details] [--format txt|json]
         compare --before OLD.json --after NEW.json [--format txt|json]
         scan/search: [--os auto|win7|win8|win81|win10|win11|server|none]
                      [--arch auto|x86|x64|arm64|none]
@@ -40,6 +44,8 @@ public sealed class Commands(TextWriter output, TextWriter errors, Func<Cancella
             {
                 "scan" => await Scan(options, cancellation),
                 "search" => await Search(options, cancellation),
+                "decode" => await Decode(options, cancellation),
+                "diagnostics" => await Diagnostics(options, cancellation),
                 "inspect" => await Inspect(options, cancellation),
                 "compare" => await Compare(options, cancellation),
                 _ => throw new ArgumentException("Unknown command. Use --help.")
@@ -102,7 +108,7 @@ public sealed class Commands(TextWriter output, TextWriter errors, Func<Cancella
         if (id.Length > ReportImport.MaxStringLength || id.Any(char.IsControl))
             throw new ArgumentException("Invalid hardware ID.");
         var query = new SearchId(id, IdKind.Full);
-        var target = Target(options, computer());
+        var target = Target(options, new("", "", "", ""));
         var links = Providers(options).Select(provider => new { provider = provider.Key, url = provider.BuildSearch(query, target)?.AbsoluteUri })
             .Where(item => item.url is not null).ToArray();
         if (links.Length == 0)
@@ -112,10 +118,78 @@ public sealed class Commands(TextWriter output, TextWriter errors, Func<Cancella
         return await Write(result + Environment.NewLine, null, 0, cancellation);
     }
 
+    private async Task<int> Decode(Dictionary<string, string?> options, CancellationToken cancellation)
+    {
+        var id = Required(options, "--id");
+        if (id.Length > ReportImport.MaxStringLength)
+            throw new ArgumentException("ID input is too long.");
+        var ids = id.ReplaceLineEndings("\n").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (ids.Length is 0 or > ReportImport.MaxIdsPerList)
+            throw new ArgumentException("Invalid ID count.");
+        var matches = ids.Select(value => OfflineDecoder.Decode(value)).ToArray();
+        var result = Format(options) == ReportFormat.Json ?
+            JsonSerializer.Serialize(matches, new JsonSerializerOptions(JsonSerializerDefaults.Web)
+            {
+                Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter(JsonNamingPolicy.CamelCase) }
+            }) : string.Join(Environment.NewLine + Environment.NewLine, matches.Select(hit => hit.Describe(English)));
+        return await Write(result + Environment.NewLine, null, 0, cancellation);
+    }
+
+    private async Task<int> Diagnostics(Dictionary<string, string?> options, CancellationToken cancellation)
+    {
+        var id = Required(options, "--instance-id");
+        if (!InstallationLog.IsInstance(id))
+            throw new ArgumentException("Invalid Device Instance ID.");
+        var local = options.ContainsKey("--setupapi-log");
+        var supplied = options.GetValueOrDefault("--log-file");
+        var input = options.GetValueOrDefault("--input");
+        if ((local && (input is not null || supplied is not null)) ||
+            (options.ContainsKey("--include-log-excerpt") && !local && supplied is null))
+            throw new ArgumentException("Use one explicit log source. Local logs cannot be associated with an imported report.");
+        var format = Format(options);
+        DiagnosticSnapshot snapshot;
+        if (input is not null)
+            snapshot = await ReportImport.ReadAsync(input, cancellation);
+        else
+        {
+            var now = DateTimeOffset.UtcNow;
+            try { snapshot = new(computer(), scan(cancellation), ReportScope.All, true, true, now, version); }
+            catch (Exception ex) when (ex is Win32Exception or IOException or UnauthorizedAccessException)
+            {
+                return await Error(5, "Scan failed: " + ex.Message);
+            }
+        }
+        var matches = snapshot.Devices.Where(d => id.Equals(d.InstanceId, StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
+        if (matches.Length != 1)
+            return await Error(1, "An exact, unique device instance was not found.");
+        var device = matches[0];
+        if (!snapshot.Imported)
+            device = HardwareCatalog.Enrich([device], cancellation)[0];
+        if (local || supplied is not null)
+        {
+            var read = readLog ?? DriverScout.Windows.SetupLogReader.ReadAsync;
+            var analysis = await read(device.InstanceId, supplied, snapshot.Imported, cancellation);
+            if (analysis.Summary.State == LogReadState.Unavailable)
+                return await Error(3, "The installation log is unavailable.");
+            device = device with { Installation = analysis.Summary };
+        }
+        var text = Reports.Render(format, snapshot.Computer, snapshot.Devices, [], English,
+            options: new(ReportScope.CurrentFilter, version, CurrentDevices: [device], Snapshot: snapshot,
+                IncludeLogExcerpt: options.ContainsKey("--include-log-excerpt")));
+        return await Write(text, options.GetValueOrDefault("--output"), 0, cancellation);
+    }
+
     private async Task<int> Inspect(Dictionary<string, string?> options, CancellationToken cancellation)
     {
         var snapshot = await ReportImport.ReadAsync(Required(options, "--input"), cancellation);
-        var text = Format(options, ReportFormat.Json) == ReportFormat.Text
+        var format = Format(options, ReportFormat.Json);
+        if (options.ContainsKey("--details"))
+        {
+            var details = Reports.Render(format, snapshot.Computer, snapshot.Devices, [], English,
+                options: new(ReportScope.All, version, Snapshot: snapshot));
+            return await Write(details, null, 0, cancellation);
+        }
+        var text = format == ReportFormat.Text
             ? $"{snapshot.Computer.Windows} {snapshot.Computer.Architecture} | {snapshot.Scope} | {snapshot.Devices.Count} records" +
                 (snapshot.FailedAttempt is { } failure ? Environment.NewLine + failure.DescribeStale(snapshot.ScannedAt, English) : "")
             : JsonSerializer.Serialize(new
@@ -128,6 +202,8 @@ public sealed class Commands(TextWriter output, TextWriter errors, Func<Cancella
                 isComplete = snapshot.IsComplete,
                 isStale = snapshot.IsStale,
                 failedAttempt = snapshot.FailedAttempt,
+                windowsDiagnostics = snapshot.Devices.Count(d => d.Diagnostics is not null),
+                installationHistories = snapshot.Devices.Count(d => d.Installation is not null),
                 deviceCount = snapshot.Devices.Count,
                 missingDriver = snapshot.Devices.Count(d => d.Status.State == DeviceState.MissingDriver),
                 statusUnavailable = snapshot.Devices.Count(d => d.Status.State == DeviceState.Unknown)
@@ -174,11 +250,15 @@ public sealed class Commands(TextWriter output, TextWriter errors, Func<Cancella
 
     private static Dictionary<string, string?> Parse(string command, string[] arguments)
     {
-        string[] flags = command == "scan" ? ["--missing", "--problems", "--all", "--include-instance-ids", "--include-driver-key", "--fail-on-missing"] : [];
+        string[] flags = command == "scan" ? ["--missing", "--problems", "--all", "--include-instance-ids", "--include-driver-key", "--fail-on-missing"] :
+            command == "diagnostics" ? ["--setupapi-log", "--include-log-excerpt"] :
+            command == "inspect" ? ["--details"] : [];
         string[] values = command switch
         {
             "scan" => ["--format", "--output", "--os", "--arch", "--provider"],
             "search" => ["--id", "--format", "--os", "--arch", "--provider"],
+            "decode" => ["--id", "--format"],
+            "diagnostics" => ["--instance-id", "--input", "--log-file", "--format", "--output"],
             "inspect" => ["--input", "--format"],
             "compare" => ["--before", "--after", "--format"],
             _ => throw new ArgumentException("Unknown command. Use --help.")

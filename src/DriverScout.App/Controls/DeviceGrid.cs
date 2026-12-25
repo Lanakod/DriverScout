@@ -8,6 +8,10 @@ internal sealed class DeviceGrid : DataGridView
     private readonly Dictionary<Glyph, Bitmap> _icons = [];
     private readonly HashSet<Device> _expanded = new(ReferenceEqualityComparer.Instance);
 
+    private DeviceOrder _order;
+    private bool _descending;
+    internal event Action? OrderChanged;
+
     internal DeviceGrid(Labels labels)
     {
         _labels = labels;
@@ -49,7 +53,18 @@ internal sealed class DeviceGrid : DataGridView
         });
         Columns.Add(new DataGridViewTextBoxColumn { HeaderText = T("Состояние", "Status"), FillWeight = 28, MinimumWidth = 108 });
         foreach (DataGridViewColumn column in Columns)
-            column.SortMode = DataGridViewColumnSortMode.NotSortable;
+            column.SortMode = DataGridViewColumnSortMode.Programmatic;
+        ColumnHeaderMouseClick += (_, e) =>
+        {
+            if (e.Button == MouseButtons.Left && e.ColumnIndex is >= 0 and < 4)
+                ChooseOrder(e.ColumnIndex switch
+                {
+                    0 => DeviceOrder.Count,
+                    1 => DeviceOrder.Name,
+                    2 => DeviceOrder.ProblemCode,
+                    _ => DeviceOrder.State
+                });
+        };
         CellFormatting += (_, e) =>
         {
             if (e.RowIndex >= 0 && e.ColumnIndex == 3 && RowDevice(Rows[e.RowIndex]) is { } device)
@@ -119,17 +134,73 @@ internal sealed class DeviceGrid : DataGridView
         return icon;
     }
 
+    internal ToolStripMenuItem OrderMenu()
+    {
+        var menu = new ToolStripMenuItem(T("Сортировка", "Sort by"));
+        foreach (var order in Enum.GetValues<DeviceOrder>())
+        {
+            var name = order switch
+            {
+                DeviceOrder.Name => T("Название", "Name"),
+                DeviceOrder.Class => T("Класс", "Class"),
+                DeviceOrder.Manufacturer => T("Производитель", "Manufacturer"),
+                DeviceOrder.State => T("Состояние", "State"),
+                DeviceOrder.ProblemCode => "Problem Code",
+                DeviceOrder.Count => T("Размер группы", "Group size"),
+                _ => T("Исходный порядок", "Original order")
+            };
+            var item = new ToolStripMenuItem(name, null, (_, _) => ChooseOrder(order));
+            menu.DropDownItems.Add(item);
+            menu.DropDownOpening += (_, _) =>
+            {
+                item.Checked = _order == order;
+                item.Text = name + (item.Checked && order != DeviceOrder.Original ? _descending ? " ↓" : " ↑" : "");
+            };
+        }
+        return menu;
+    }
+
+    private void ChooseOrder(DeviceOrder order)
+    {
+        _descending = order != DeviceOrder.Original && order == _order && !_descending;
+        _order = order;
+        var column = order switch
+        {
+            DeviceOrder.Count => 0,
+            DeviceOrder.Name => 1,
+            DeviceOrder.ProblemCode => 2,
+            DeviceOrder.State => 3,
+            _ => -1
+        };
+        foreach (DataGridViewColumn item in Columns)
+            item.HeaderCell.SortGlyphDirection = item.Index == column
+                ? _descending ? SortOrder.Descending : SortOrder.Ascending : SortOrder.None;
+        OrderChanged?.Invoke();
+    }
+
     internal void SetDevices(IEnumerable<Device> devices, string? selectedInstance, bool grouped, HashSet<Device> processed)
     {
         SuspendLayout();
         try
         {
             var previous = CurrentRow?.Tag;
-            var selected = MultiSelect ? new HashSet<Device>(SelectedDevices, ReferenceEqualityComparer.Instance) : [];
+            var selected = new HashSet<Device>(ReferenceEqualityComparer.Instance);
+            var headers = new HashSet<Device>(ReferenceEqualityComparer.Instance);
+            if (MultiSelect)
+            {
+                foreach (DataGridViewRow row in SelectedRows)
+                {
+                    if (row.Tag is DeviceGroup group)
+                        headers.Add(group.Devices[0]);
+                    else if (row.Tag is Device device)
+                        selected.Add(device);
+                }
+            }
             Rows.Clear();
+            var pending = new List<DataGridViewRow>();
             int? select = null;
             var groups = grouped ? DeviceGroups.Create(devices) : devices.Select(device => new DeviceGroup("", [device]));
-            foreach (var group in groups)
+            foreach (var group in DeviceGroups.Sort(groups, _order, _descending))
             {
                 if (group.Devices.Count == 1)
                 {
@@ -144,14 +215,16 @@ internal sealed class DeviceGrid : DataGridView
                     foreach (var device in group.Devices)
                         Add(device, null, "    ");
             }
-            if (Rows.Count > 0)
+            if (pending.Count > 0)
             {
+                // Add in one batch so the grid need not recalculate its scrollbars for every row.
+                Rows.AddRange([.. pending]);
                 CurrentCell = Rows[select ?? 0].Cells[1];
-                if (MultiSelect && selected.Count > 0)
+                if (MultiSelect && (selected.Count > 0 || headers.Count > 0))
                 {
                     ClearSelection();
                     foreach (DataGridViewRow row in Rows)
-                        row.Selected = row.Tag is DeviceGroup group ? group.Devices.Any(selected.Contains) :
+                        row.Selected = row.Tag is DeviceGroup group ? headers.Contains(group.Devices[0]) :
                             RowDevice(row) is { } device && selected.Contains(device);
                 }
             }
@@ -165,8 +238,10 @@ internal sealed class DeviceGrid : DataGridView
                 var status = "● " + _labels.State(device.Status.State);
                 if (complete)
                     status += " · " + T("Обработано", "Processed");
-                var index = Rows.Add(IconFor(device), prefix + title, code, status);
-                var row = Rows[index];
+                var index = pending.Count;
+                var row = (DataGridViewRow)RowTemplate.Clone();
+                row.CreateCells(this, IconFor(device), prefix + title, code, status);
+                pending.Add(row);
                 row.Tag = (object?)group ?? device;
                 row.Cells[0].ToolTipText = device.Class;
                 row.Cells[1].ToolTipText = group is null ? name : title + "\n" + T("Enter раскрывает группу", "Press Enter to expand");

@@ -25,6 +25,24 @@ DriverScout помогает специалистам поддержки най�
 
 ## Интерфейс
 
+В 0.1.5 откройте сведения об устройстве для проверки статуса Windows и совпадения ID. История установки читается по запросу. Можно разобрать несколько ID офлайн, проверить адрес поиска и выбрать поля карточки поддержки. Сортировка доступна в заголовках таблицы. Для сеанса без записи настроек запустите GUI с `--no-save-settings`.
+
+[Windows](docs/DIAGNOSTICS.md) · [CLI](docs/CLI.md) · [Performance](docs/PERFORMANCE.md)
+
+<details><summary>Примеры на тестовых данных</summary>
+
+![diagnostics](assets/screenshot-diagnostics.png)
+
+![setupapi](assets/screenshot-setupapi.png)
+
+![decoder](assets/screenshot-decoder.png)
+
+![preview](assets/screenshot-preview.png)
+
+![card](assets/screenshot-card.png)
+
+</details>
+
 ![Офлайн-определение PCI-устройства и поиск драйвера в светлой теме](assets/screenshot-light.png)
 
 ![Подсказка при ошибке USB-дескриптора в тёмной теме на тестовом устройстве](assets/screenshot-dark.png)
@@ -57,6 +75,12 @@ DriverScout помогает специалистам поддержки най�
 Целевые платформы — Windows 10 и 11 x64. Проверка запуска и сканирования выполнена на Windows 11 x64, сборка 26300. Для Lite требуется [.NET 10 Desktop Runtime x64](https://dotnet.microsoft.com/download/dotnet/10.0). Portable включает среду выполнения. Приложение запускается с обычными правами и использует системную отрисовку WinForms.
 
 ## Скачать
+
+Сверьте SHA256SUMS.txt и три файла CycloneDX (*.cdx.json). После публикации тега проверьте происхождение сборок через GitHub CLI. [Инструкция](docs/VERIFICATION.md)
+
+    gh attestation verify DriverScout-x64.exe --repo Lanakod/DriverScout
+    gh attestation verify DriverScout-x64-Lite.exe --repo Lanakod/DriverScout
+    gh attestation verify DriverScout-cli-x64.exe --repo Lanakod/DriverScout
 
 Файлы [последнего опубликованного релиза](https://github.com/Lanakod/DriverScout/releases/latest):
 
@@ -107,7 +131,7 @@ TXT, CSV, JSON (схема 3) и самодостаточный HTML включ�
 
 ## Сборка
 
-Установите .NET 10 SDK на Windows. В PowerShell выполните:
+Установите .NET SDK 10.0.405 на Windows. В PowerShell выполните:
 
     ./scripts/build.ps1
     ./scripts/test.ps1
@@ -117,7 +141,9 @@ EXE и SHA256 появятся в `artifacts/win-x64/`.
 
 ## Структура
 
-- [DriverScout.App](src/DriverScout.App) — WinForms и чтение Windows PnP.
+- [DriverScout.App](src/DriverScout.App) — WinForms.
+- [DriverScout.Windows](src/DriverScout.Windows) — чтение Windows PnP.
+- [DriverScout.Cli](src/DriverScout.Cli) — CLI.
 - [DriverScout.Core](src/DriverScout.Core) — идентификаторы, ссылки, настройки и отчёты.
 - [Тесты](tests/DriverScout.Tests), [скрипты](scripts) и [GitHub Actions](.github/workflows).
 

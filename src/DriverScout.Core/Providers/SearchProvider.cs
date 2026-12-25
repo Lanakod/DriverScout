@@ -25,16 +25,19 @@ public sealed record SearchProvider(string Key, string Name, string Template, Pr
 
     public Uri? BuildSearch(SearchId query, SearchTarget target)
     {
-        if (string.IsNullOrWhiteSpace(query.Value))
+        if (string.IsNullOrWhiteSpace(query.Value) || !Reports.IsShareableId(query.Value, "", null))
             return null;
         var required = query.IsHardwareIdentifier ? SearchCapability.Identifier :
             query.Kind is IdKind.Model or IdKind.Computer ? SearchCapability.Model : SearchCapability.Text;
         if ((Capabilities & required) == 0)
             return null;
-        var value = (Capabilities & SearchCapability.Target) != 0 && target.Display.Length > 0
-            ? $"{query.Value} {target.Display}" : query.Value;
+        var value = QueryText(query, target);
         return value.Length <= 1024 ? Build(value) : null;
     }
+
+    internal string QueryText(SearchId query, SearchTarget target) =>
+        (Capabilities & SearchCapability.Target) != 0 && target.Display.Length > 0
+            ? $"{query.Value} {target.Display}" : query.Value;
 
     public Uri? Build(string query)
     {

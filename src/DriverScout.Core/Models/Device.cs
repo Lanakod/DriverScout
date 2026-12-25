@@ -38,6 +38,8 @@ public sealed record Device(
     string[] HardwareIds, string[] CompatibleIds, DeviceStatus Status,
     string? DriverKey = null, string? DriverProvider = null, string? DriverVersion = null, string? DriverInf = null)
 {
+    public InstallHistory? Installation { get; init; }
+    public WindowsDiagnostics? Diagnostics { get; init; }
     public HardwareIdentity? Identification { get; init; }
     public PropertyIssue[]? PropertyIssues { get; init; }
     public string Name => string.IsNullOrWhiteSpace(FriendlyName) ? Description : FriendlyName;

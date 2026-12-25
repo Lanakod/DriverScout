@@ -17,7 +17,7 @@ jobs:
       version: ${{ steps.version.outputs.version }}
       prerelease: ${{ steps.publish.outputs.prerelease }}
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Validate version tag
@@ -29,9 +29,9 @@ jobs:
           $pattern = '\Av(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-((?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?\z'
           if ($env:RELEASE_TAG -cnotmatch $pattern) { throw 'Expected a v-prefixed SemVer tag.' }
           "version=$($env:RELEASE_TAG.Substring(1))" >> $env:GITHUB_OUTPUT
-      - uses: actions/setup-dotnet@v6.1.0
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
-          dotnet-version: 10.0.x
+          global-json-file: global.json
       - name: Format, build and test
         shell: pwsh
         env:
@@ -65,25 +65,68 @@ jobs:
           Run the downloaded executable as a standard user. Portable and CLI include the .NET runtime.
           Lite requires .NET 10 Desktop Runtime for Windows x64.
 
-          Compare each EXE against SHA256SUMS.txt using PowerShell:
+          Each EXE has a matching CycloneDX inventory. Verify the SHA256SUMS.txt entries for EXEs and SBOMs.
 
-              Get-FileHash -Algorithm SHA256 .\DriverScout*.exe
+              Get-FileHash -Algorithm SHA256 .\DriverScout*.exe, .\DriverScout*.cdx.json
+
+          Verify provenance with GitHub CLI:
+
+              gh attestation verify DriverScout-x64.exe --repo $env:GITHUB_REPOSITORY
           "@
           $notes | Set-Content -Encoding utf8 artifacts/win-x64/release-notes.md
-      - uses: actions/upload-artifact@v7.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: DriverScout-release-win-x64
           path: artifacts/win-x64/
           if-no-files-found: error
           retention-days: 7
 
-  release:
+  attest:
     needs: build
+    runs-on: windows-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: DriverScout-release-win-x64
+          path: release
+      - name: Attest the three executables and their inventories
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            release/DriverScout-x64.exe
+            release/DriverScout-x64-Lite.exe
+            release/DriverScout-cli-x64.exe
+            release/DriverScout-x64.cdx.json
+            release/DriverScout-x64-Lite.cdx.json
+            release/DriverScout-cli-x64.cdx.json
+          create-storage-record: false
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: release/DriverScout-x64.exe
+          sbom-path: release/DriverScout-x64.cdx.json
+          create-storage-record: false
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: release/DriverScout-x64-Lite.exe
+          sbom-path: release/DriverScout-x64-Lite.cdx.json
+          create-storage-record: false
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: release/DriverScout-cli-x64.exe
+          sbom-path: release/DriverScout-cli-x64.cdx.json
+          create-storage-record: false
+
+  release:
+    needs: [build, attest]
     runs-on: windows-latest
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v8.0.2
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: DriverScout-release-win-x64
           path: release
@@ -97,6 +140,10 @@ jobs:
           PRERELEASE: ${{ needs.build.outputs.prerelease }}
         run: |
           $assets = @('DriverScout-x64.exe', 'DriverScout-x64-Lite.exe', 'DriverScout-cli-x64.exe')
+          $assets = foreach ($exe in $assets) {
+            $exe
+            [IO.Path]::ChangeExtension($exe, 'cdx.json')
+          }
           $expected = foreach ($name in $assets) {
             $hash = (Get-FileHash -LiteralPath "release/$name" -Algorithm SHA256).Hash.ToLowerInvariant()
             "$hash  $name"

@@ -40,3 +40,13 @@ Command Prompt redirection example:
 | 130 | Cancelled with Ctrl+C |
 
 See [report compatibility](REPORTS.md).
+## Offline tools (0.1.5)
+
+PowerShell and CMD both require quoting IDs containing ampersands.
+
+    DriverScout-cli-x64.exe decode --id "PCI\VEN_8086&DEV_1234" --format json
+    DriverScout-cli-x64.exe inspect --input report.json --details
+    DriverScout-cli-x64.exe diagnostics --instance-id "TEST\PCI\DEMO-1" --input report.json --log-file setupapi.dev.log --format json
+    DriverScout-cli-x64.exe diagnostics --instance-id "TEST\PCI\DEMO-1" --setupapi-log --include-log-excerpt --output result.txt
+
+Replace the example instance with an exact ID. Imported lookup requires an ID retained during export. With --input only a supplied log is eligible. Omit both log options to skip reading logs. The excerpt flag opts into sanitized markers. Both diagnostics and decode accept --format txt or json. Redirect stdout separately from errors. Ctrl+C cancels with exit 130. The GUI-only --no-save-settings option suppresses preference writes.

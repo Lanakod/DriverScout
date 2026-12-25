@@ -47,10 +47,18 @@ internal sealed partial class MainForm : Form
         _scan = scan;
         _computer = computer;
         _details = new DeviceDetails(_labels, computer, Notify, ShowUnknownDevices);
+        _details.InstallationRequested += InstallationHistory;
+        _details.CardRequested += CreateTicket;
+        _details.MatchingIdRequested += id =>
+        {
+            using var form = new ManualForm(_labels, CurrentComputer, _settings, id);
+            form.ShowDialog(this);
+        };
         _details.SetProviders(settings);
         _detailScroll = Ui.Scroll(_details);
         _list = new DeviceGrid(_labels);
-        Text = $"DriverScout {Program.Version}";
+        Text = $"DriverScout {Program.Version}" + (settings.NoSaveSettings
+            ? T(" · Без сохранения настроек", " · No settings saved") : "");
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         StartPosition = FormStartPosition.CenterScreen;
         AutoScaleDimensions = new(96, 96);
@@ -118,12 +126,17 @@ internal sealed partial class MainForm : Form
             if (!_populating)
                 Detail();
         };
+        _list.OrderChanged += Populate;
+        _additional.Items.Insert(0, _list.OrderMenu());
         _list.ContextMenuStrip = new ContextMenuStrip();
         _list.ContextMenuStrip.Items.Add(T("Раскрыть или свернуть группу", "Expand or collapse group"), null, (_, _) => ToggleGroup());
         _list.ContextMenuStrip.Items.Add(T("Массовые действия…", "Bulk actions…"), null, (_, _) => BulkActions());
         _list.ContextMenuStrip.Items.Add(T("Копировать выбранный ID", "Copy selected ID"), null, (_, _) => _details.CopySelected());
         _list.ContextMenuStrip.Items.Add(T("Копировать все Hardware IDs", "Copy all hardware IDs"), null, (_, _) => _details.CopyHardware());
         _list.ContextMenuStrip.Items.Add(T("Копировать поисковую ссылку", "Copy search link"), null, (_, _) => _details.CopyLink());
+        _list.ContextMenuStrip.Items.Add(T("Создать карточку устройства", "Create support card"), null, (_, _) => CreateTicket());
+        _list.ContextMenuStrip.Items.Add(T("История установки…", "Installation history…"), null, (_, _) => InstallationHistory());
+        _list.ContextMenuStrip.Items.Add(_list.OrderMenu());
         _list.ContextMenuStrip.Opening += (_, e) =>
         {
             e.Cancel = _list.SelectedDevice is null;
@@ -451,12 +464,12 @@ internal sealed partial class MainForm : Form
         else
             empty = T("Нет устройств по этому фильтру.", "No devices match this filter.");
 
-        _details.SetDevice(device, empty, _settings.PreferredId, statusReview);
+        _details.SetDevice(device is null ? null : WithHistory(device), empty, _settings.PreferredId, statusReview);
     }
 
     private void Manual()
     {
-        using var form = new ManualForm(_labels, CurrentComputer, _settings);
+        using var form = new ManualForm(_labels, new("", "", "", ""), _settings);
         form.ShowDialog(this);
     }
 
@@ -501,7 +514,7 @@ internal sealed partial class MainForm : Form
     {
         if (!_export.Enabled)
             return;
-        using var options = new ExportOptions(_labels, _openedReport is null ? ReportScope.Actionable : ReportScope.All, CurrentSnapshot);
+        using var options = new ExportOptions(_labels, _openedReport is null ? ReportScope.Actionable : ReportScope.All, ExportSnapshot);
         if (options.ShowDialog(this) != DialogResult.OK)
             return;
 
@@ -519,7 +532,8 @@ internal sealed partial class MainForm : Form
         {
             File.WriteAllText(dialog.FileName,
                 RenderReport(format, options.Scope, options.IncludeInstance, _visibleDevices,
-                    includeDriverKey: options.IncludeDriverKey, includeCustomProviders: options.IncludeCustomProviders),
+                    includeDriverKey: options.IncludeDriverKey, includeCustomProviders: options.IncludeCustomProviders,
+                    includeLogExcerpt: options.IncludeLogExcerpt),
                 new UTF8Encoding(format == ReportFormat.Csv));
             Notify(T("Отчёт сохранён.", "Report saved."));
         }

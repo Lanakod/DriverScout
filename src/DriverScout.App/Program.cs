@@ -15,6 +15,7 @@ internal static class Program
     private static void Main(string[] args)
     {
         var settings = Settings.Load(SettingsPath, out var error);
+        settings.NoSaveSettings = args.Contains("--no-save-settings", StringComparer.OrdinalIgnoreCase);
         ApplicationConfiguration.Initialize();
         var computer = WindowsDevices.Computer();
         Func<CancellationToken, Device[]> scan = WindowsDevices.Scan;
