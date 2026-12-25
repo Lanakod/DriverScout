@@ -4,6 +4,9 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ## [Unreleased]
 
+- Browse Windows PnP connections with filtered ancestors, parent navigation and subtree issue counts. Show optional bus and location properties in advanced details.
+- Preserve in-scope links in schema 3 JSON using report-local numbers. Include private connection details only with the instance ID option.
+
 ## [0.1.6] - Release Attestation Fix
 
 - Generate distinct UUID URNs for all three CycloneDX inventories. Reject missing, malformed or duplicate serial numbers before attestation.

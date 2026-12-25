@@ -104,7 +104,7 @@ internal sealed class ExportOptions : Form
         MaximizeBox = false;
         MinimizeBox = false;
         ShowInTaskbar = false;
-        Size = new(620, snapshot?.IsStale == true ? 525 : 420);
+        Size = new(620, snapshot?.IsStale == true ? 555 : 450);
         _scope = Ui.Combo(labels.T("Область отчёта", "Report scope"));
         Ui.Choices(_scope, Enum.GetValues<ReportScope>(), scope => scope switch
         {
@@ -114,8 +114,8 @@ internal sealed class ExportOptions : Form
             ReportScope.All => labels.Filter(DeviceFilter.All),
             _ => labels.Filter(DeviceFilter.Actionable)
         }, initialScope);
-        _instance = Option("Device Instance ID и идентификаторы с серийными номерами",
-            "Device Instance IDs and identifiers that can carry serial numbers");
+        _instance = Option("Instance ID и серийные номера. В JSON также пути, расположение и ContainerId",
+            "Instance IDs and serials. JSON includes paths, location and ContainerId too");
         _driverKey = Option("Ключ драйвера (DriverKey)", "Driver key (DriverKey)");
         _logExcerpt = Option("Очищенная выдержка SetupAPI (уровни и коды)", "Sanitized SetupAPI excerpt (severity and codes)");
         _logExcerpt.Enabled = snapshot?.Devices.Any(d => d.Installation?.SanitizedExcerpt is { Length: > 0 }) == true;

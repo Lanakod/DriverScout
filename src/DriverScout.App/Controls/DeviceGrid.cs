@@ -178,12 +178,12 @@ internal sealed class DeviceGrid : DataGridView
         OrderChanged?.Invoke();
     }
 
-    internal void SetDevices(IEnumerable<Device> devices, string? selectedInstance, bool grouped, HashSet<Device> processed)
+    internal void SetDevices(IEnumerable<Device> devices, string? selectedInstance, bool grouped, HashSet<Device> processed, Device? preferred = null)
     {
         SuspendLayout();
         try
         {
-            var previous = CurrentRow?.Tag;
+            var previous = (object?)preferred ?? CurrentRow?.Tag;
             var selected = new HashSet<Device>(ReferenceEqualityComparer.Instance);
             var headers = new HashSet<Device>(ReferenceEqualityComparer.Instance);
             if (MultiSelect)
@@ -209,7 +209,9 @@ internal sealed class DeviceGrid : DataGridView
                 }
 
                 var first = group.Devices[0];
-                var expanded = _expanded.Contains(first);
+                var expanded = _expanded.Contains(first) || preferred is not null && group.Devices.Any(d => ReferenceEquals(d, preferred));
+                if (expanded)
+                    _expanded.Add(first);
                 Add(first, group, expanded ? "▾ " : "▸ ");
                 if (expanded)
                     foreach (var device in group.Devices)

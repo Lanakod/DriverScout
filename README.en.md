@@ -25,6 +25,8 @@ DriverScout helps IT support staff find suitable drivers for problem devices. It
 
 ## Interface
 
+Choose **Devices by connection** from the additional actions menu. Search and filters keep ancestors visible. Use **Go to parent** to move up one level. Select all devices for the broadest view. Advanced details show location paths and bus properties. [Scope and privacy](docs/TOPOLOGY.md)
+
 In 0.1.5 open device details for Windows status and ID matches. Request installation history on demand. Decode multiple IDs offline, preview the destination and choose support card fields. Sort using column headers. Launch the GUI with `--no-save-settings` to suppress settings writes.
 
 [Windows](docs/DIAGNOSTICS.md) · [CLI](docs/CLI.md) · [Performance](docs/PERFORMANCE.md)

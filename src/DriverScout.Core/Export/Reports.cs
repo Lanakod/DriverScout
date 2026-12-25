@@ -25,7 +25,10 @@ public static class Reports
         SearchId[] ShortenedIds, HardwareIdentity? Identification, IReadOnlyList<SupportSite> OfficialSources,
         string? InstanceId, SearchGroup[] Searches, string? DriverProvider, string? DriverVersion, string? DriverInf,
         string? DriverKey, uint? DnStatus, uint? ConfigRet, bool? Disappeared, PropertyIssue[]? PropertyIssues,
-        WindowsDiagnostics? Diagnostics, InstallHistory? Installation, [property: JsonIgnore] string[]? DiagnosticDetails);
+        WindowsDiagnostics? Diagnostics, InstallHistory? Installation, [property: JsonIgnore] string[]? DiagnosticDetails)
+    {
+        public DeviceTopology? Topology { get; init; }
+    }
 
     public static string Render(ReportFormat format, ComputerInfo computer, IEnumerable<Device> devices,
         IEnumerable<SearchProvider> providers, Labels labels, bool includeInstanceId = false, ReportOptions? options = null)
@@ -34,9 +37,37 @@ public static class Reports
         var target = options.Target ?? SearchTarget.Resolve(computer);
         var enabled = providers.Where(p => p.Enabled && (options.IncludeCustomProviders || IsBuiltIn(p))).ToArray();
         var uniqueLinks = options.DeduplicateLinks ? new HashSet<string>(StringComparer.Ordinal) : null;
-        var rows = Select(devices, options).Select(device =>
+        var selected = Select(devices, options).ToArray();
+        var rows = selected.Select(device =>
             MakeRow(device, computer, target, enabled, labels, includeInstanceId, options.IncludeDriverKey,
                 format is ReportFormat.Html or ReportFormat.Json, uniqueLinks, options.IncludeLogExcerpt)).ToArray();
+        if (format == ReportFormat.Json)
+        {
+            // Number only the selected rows. Filtered parents must not reveal their original IDs.
+            var index = new TopologyIndex(selected);
+            foreach (var node in index.Nodes)
+            {
+                if (node.Device.Topology is not { } data)
+                    continue;
+                var position = node.Number - 1;
+                rows[position] = rows[position] with
+                {
+                    Topology = data with
+                    {
+                        Origin = TopologyOrigin.Report,
+                        NodeId = (uint)node.Number,
+                        ParentNodeId = (uint?)node.Parent?.Number,
+                        ParentOutside = node.Quality == ParentQuality.Missing,
+                        ParentInstanceId = includeInstanceId ? data.ParentInstanceId : null,
+                        ContainerId = includeInstanceId ? data.ContainerId : null,
+                        LocationInfo = includeInstanceId ? data.LocationInfo : null,
+                        LocationPaths = includeInstanceId ? data.LocationPaths : null,
+                        EnumeratorName = data.EnumeratorName is { } bus && IsPublicEnumerator(bus) ? bus :
+                            includeInstanceId ? data.EnumeratorName : null
+                    }
+                };
+            }
+        }
         var summary = DeviceCounts.From(rows.Select(row => row.State));
 
         return format switch
@@ -68,6 +99,9 @@ public static class Reports
             _ => Text(computer, rows, labels, options, target, summary)
         };
     }
+
+    private static bool IsPublicEnumerator(string value) => value.ToUpperInvariant() is
+        "PCI" or "USB" or "ACPI" or "HID" or "BTH" or "BTHENUM" or "ROOT" or "SWD" or "HDAUDIO" or "USBSTOR";
 
     private static IEnumerable<Device> Select(IEnumerable<Device> devices, ReportOptions options) => options.Scope switch
     {

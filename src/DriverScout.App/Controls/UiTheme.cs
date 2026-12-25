@@ -87,6 +87,11 @@ internal static class UiTheme
                 control.BackColor = p.Surface;
                 control.ForeColor = p.Text;
                 break;
+            case TreeView tree:
+                tree.BackColor = p.Surface;
+                tree.ForeColor = p.Text;
+                tree.LineColor = p.Muted;
+                break;
             case DataGridView grid:
                 grid.BackgroundColor = p.Surface;
                 grid.GridColor = p.Border;
