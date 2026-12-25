@@ -93,7 +93,8 @@ public static class SnapshotComparison
         var usedRight = new bool[right.Count];
         var changes = new List<DeviceChange>();
         var newProblems = 0;
-        var sameLocalComputer = before.ScanCoverage == after.ScanCoverage && !modelDiffers && !before.Imported && !after.Imported;
+        var sameLocalComputer = !before.IsStale && !after.IsStale && before.ScanCoverage == after.ScanCoverage &&
+            !modelDiffers && !before.Imported && !after.Imported;
         Match(device => device.InstanceId, MatchEvidence.InstanceId);
         if (before.Imported && after.Imported)
             Match(DeviceGroups.HardwareKey, MatchEvidence.Hardware);
