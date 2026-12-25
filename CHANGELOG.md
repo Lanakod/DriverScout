@@ -4,9 +4,14 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ## [Unreleased]
 
-## [0.1.4]
+## [0.1.5]
 
-The comparison points to the development branch until `v0.1.4` is tagged.
+- Inspect native problem status, driver matches and bounded SetupAPI history offline.
+- Decode IDs, preview search destinations and prepare support cards. Sort groups and suppress settings writes per session.
+- Extend optional schema 3 data and CLI commands. Batch device rows to speed up large views.
+- Lock build inputs, generate CycloneDX inventories and configure tag-only provenance and SBOM attestations.
+
+## [0.1.4]
 
 ### Added
 
@@ -78,8 +83,9 @@ The comparison points to the development branch until `v0.1.4` is tagged.
 - Instance IDs are excluded from reports by default.
 - Search links require explicit user action and use HTTPS. Exports escape HTML and guard CSV text against spreadsheet formulas.
 
-[Unreleased]: https://github.com/Lanakod/DriverScout/compare/v0.1.3...master
-[0.1.4]: https://github.com/Lanakod/DriverScout/compare/v0.1.3...feat/remote-diagnostics
+[Unreleased]: https://github.com/Lanakod/DriverScout/compare/v0.1.4...master
+[0.1.5]: https://github.com/Lanakod/DriverScout/compare/v0.1.4...feat/deep-device-diagnostics
+[0.1.4]: https://github.com/Lanakod/DriverScout/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/Lanakod/DriverScout/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/Lanakod/DriverScout/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/Lanakod/DriverScout/compare/v0.1.0...v0.1.1
