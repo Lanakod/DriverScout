@@ -1,7 +1,8 @@
 [CmdletBinding()]
 param(
     [string]$Version,
-    [switch]$PortableOnly
+    [switch]$PortableOnly,
+    [ValidatePattern('\A[a-zA-Z0-9][a-zA-Z0-9_-]*\z')][string]$ArtifactDirectory = 'win-x64'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -29,7 +30,7 @@ try {
         $informational = "$Version$separator$commit"
     }
 
-    $artifacts = Join-Path (Get-Location) 'artifacts/win-x64'
+    $artifacts = Join-Path (Join-Path (Get-Location) 'artifacts') $ArtifactDirectory
     $stage = Join-Path (Get-Location) ('artifacts/publish-' + [Guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Force $artifacts, $stage | Out-Null
     $gui = @{ Project = 'src/DriverScout.App'; Exe = 'DriverScout.exe'; Description = 'Portable Windows Hardware ID and Driver Search Utility' }
