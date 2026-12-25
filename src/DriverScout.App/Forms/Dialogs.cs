@@ -114,8 +114,8 @@ internal sealed class ExportOptions : Form
             ReportScope.All => labels.Filter(DeviceFilter.All),
             _ => labels.Filter(DeviceFilter.Actionable)
         }, initialScope);
-        _instance = Option("Device Instance ID и идентификаторы с серийными номерами",
-            "Device Instance IDs and identifiers that can carry serial numbers");
+        _instance = Option("Instance ID и серийные номера. JSON также включает пути, расположение и ContainerId",
+            "Instance IDs and serials. JSON also includes paths, location and ContainerId");
         _driverKey = Option("Ключ драйвера (DriverKey)", "Driver key (DriverKey)");
         _logExcerpt = Option("Очищенная выдержка SetupAPI (уровни и коды)", "Sanitized SetupAPI excerpt (severity and codes)");
         _logExcerpt.Enabled = snapshot?.Devices.Any(d => d.Installation?.SanitizedExcerpt is { Length: > 0 }) == true;
