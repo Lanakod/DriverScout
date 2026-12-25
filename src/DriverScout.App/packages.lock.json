@@ -8,7 +8,7 @@
       "driverscout.windows": {
         "type": "Project",
         "dependencies": {
-          "DriverScout.Core": "[0.1.4, )"
+          "DriverScout.Core": "[0.1.5, )"
         }
       }
     }

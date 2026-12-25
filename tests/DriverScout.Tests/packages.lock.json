@@ -90,7 +90,7 @@
       "DriverScout-cli": {
         "type": "Project",
         "dependencies": {
-          "DriverScout.Windows": "[0.1.4, )"
+          "DriverScout.Windows": "[0.1.5, )"
         }
       },
       "driverscout.core": {
@@ -99,7 +99,7 @@
       "driverscout.windows": {
         "type": "Project",
         "dependencies": {
-          "DriverScout.Core": "[0.1.4, )"
+          "DriverScout.Core": "[0.1.5, )"
         }
       }
     }

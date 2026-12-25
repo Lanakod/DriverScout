@@ -23,7 +23,7 @@ internal static class Ui
 
     internal static Font IdFont => Monospace.Value;
 
-    internal static Button Button(string text, Action action, Glyph? glyph = null,
+    internal static Button Button(string text, Action? action, Glyph? glyph = null,
         ButtonStyle style = ButtonStyle.Standard, bool compact = false)
     {
         var button = new Button
@@ -49,7 +49,8 @@ internal static class Ui
             button.ForeColorChanged += (_, _) => UpdateImage();
             button.Disposed += (_, _) => button.Image?.Dispose();
         }
-        button.Click += (_, _) => action();
+        if (action is not null)
+            button.Click += (_, _) => action();
         return button;
     }
 

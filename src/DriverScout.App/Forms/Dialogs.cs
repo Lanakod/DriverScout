@@ -9,7 +9,7 @@ internal sealed class ManualForm : Form
     private readonly Button _copyLinks;
     private string[] _ids = [];
 
-    public ManualForm(Labels labels, ComputerInfo computer, Settings settings)
+    public ManualForm(Labels labels, ComputerInfo computer, Settings settings, string? initialId = null)
     {
         Text = labels.T("Ручной поиск", "Manual search");
         StartPosition = FormStartPosition.CenterParent;
@@ -37,7 +37,15 @@ internal sealed class ManualForm : Form
         close.DialogResult = DialogResult.Cancel;
         CancelButton = close;
         var actions = Ui.Row();
-        actions.Controls.AddRange([_copyLinks, close]);
+        var decode = Ui.Button(labels.T("Распознать офлайн", "Decode offline"), () =>
+        {
+            var result = string.Join(Environment.NewLine + Environment.NewLine,
+                _ids.Select(id => OfflineDecoder.Decode(id).Describe(labels)));
+            DiagnosticPreview.Show(this, labels, labels.T("Офлайн-декодер", "Offline decoder"), result);
+        }, Glyph.Chip);
+        decode.Enabled = false;
+        actions.WrapContents = true;
+        actions.Controls.AddRange([decode, _copyLinks, close]);
         var search = Ui.Card();
         search.Add(_search);
         var body = Ui.Stack(16);
@@ -53,10 +61,23 @@ internal sealed class ManualForm : Form
         {
             _ids = _input.Lines.Select(id => id.Trim()).Where(id => id.Length > 0)
                 .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            var valid = _ids.Length is > 0 and <= ReportImport.MaxIdsPerList &&
+                _ids.All(id => id.Length <= ReportImport.MaxStringLength && !id.Any(char.IsControl));
+            decode.Enabled = valid;
+            if (!valid)
+            {
+                _ids = [];
+                if (_input.TextLength > 0)
+                    status.Text = labels.T("Проверьте ID и ограничения ввода.", "Check the IDs and input limits.");
+            }
+            else
+                status.Text = "";
             _search.SetIds(_ids, [], null, settings.PreferredId);
             _copyLinks.Enabled = _ids.Length > 0 && settings.Providers().Any(p => p.Enabled);
         };
         _search.SetIds([], [], null, settings.PreferredId);
+        if (initialId is not null)
+            _input.Text = initialId;
         ActiveControl = _input;
     }
 }
@@ -66,10 +87,12 @@ internal sealed class ExportOptions : Form
     private readonly CheckBox _instance;
     private readonly CheckBox _driverKey;
     private readonly CheckBox _customProviders;
+    private readonly CheckBox _logExcerpt;
     private readonly ComboBox _scope;
     public bool IncludeInstance => _instance.Checked;
     public bool IncludeDriverKey => _driverKey.Checked;
     public bool IncludeCustomProviders => _customProviders.Checked;
+    public bool IncludeLogExcerpt => _logExcerpt.Checked;
     public ReportScope Scope => Ui.Value(_scope, ReportScope.Actionable);
 
     public ExportOptions(Labels labels, ReportScope initialScope, DiagnosticSnapshot? snapshot)
@@ -94,6 +117,8 @@ internal sealed class ExportOptions : Form
         _instance = Option("Device Instance ID и идентификаторы с серийными номерами",
             "Device Instance IDs and identifiers that can carry serial numbers");
         _driverKey = Option("Ключ драйвера (DriverKey)", "Driver key (DriverKey)");
+        _logExcerpt = Option("Очищенная выдержка SetupAPI (уровни и коды)", "Sanitized SetupAPI excerpt (severity and codes)");
+        _logExcerpt.Enabled = snapshot?.Devices.Any(d => d.Installation?.SanitizedExcerpt is { Length: > 0 }) == true;
         _customProviders = Option("Ссылки из пользовательских шаблонов", "Links from custom search templates");
         var ok = Ui.Button(labels.T("Продолжить", "Continue"), () => DialogResult = DialogResult.OK, Glyph.Export, Ui.ButtonStyle.Primary);
         var cancel = Ui.Button(labels.T("Отмена", "Cancel"), () => DialogResult = DialogResult.Cancel);
@@ -123,6 +148,7 @@ internal sealed class ExportOptions : Form
         body.Add(_instance);
         body.Add(_driverKey);
         body.Add(_customProviders);
+        body.Add(_logExcerpt);
         var hint = Ui.Label(labels.T("Проверьте текст отчёта перед передачей. Свои ссылки могут содержать закрытые адреса и секреты.",
             "Review report text before sharing. Custom links can contain private addresses and secrets."), Ui.TextStyle.Muted);
         Ui.Wrap(hint, body);
