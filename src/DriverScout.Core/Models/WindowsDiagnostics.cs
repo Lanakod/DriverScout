@@ -70,7 +70,7 @@ public sealed record WindowsDiagnostics(uint? ProblemStatus = null, string? Matc
 
 public static class PropertyData
 {
-    public const uint GuidType = 0x0D, UInt32Type = 7, NtStatusType = 0x18, FileTimeType = 0x10,
+    public const uint BooleanType = 0x11, GuidType = 0x0D, UInt32Type = 7, NtStatusType = 0x18, FileTimeType = 0x10,
         StringType = 0x12, StringListType = 0x2012;
 
     public static PropertyReadState Validate(uint expected, uint actual, ReadOnlySpan<byte> bytes)
@@ -79,6 +79,7 @@ public static class PropertyData
             return PropertyReadState.InvalidType;
         var valid = expected switch
         {
+            BooleanType => Boolean(bytes) is not null,
             GuidType => bytes.Length == 16,
             UInt32Type or NtStatusType => bytes.Length == 4,
             FileTimeType => FileTime(bytes) is not null,
@@ -88,6 +89,13 @@ public static class PropertyData
         };
         return valid ? PropertyReadState.Success : PropertyReadState.InvalidData;
     }
+
+    public static bool? Boolean(ReadOnlySpan<byte> bytes) => bytes switch
+    {
+        [0] => false,
+        [0xFF] => true,
+        _ => null
+    };
 
     public static Guid? ReadGuid(ReadOnlySpan<byte> bytes) => bytes.Length == 16 ? new Guid(bytes) : null;
 

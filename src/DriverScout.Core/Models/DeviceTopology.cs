@@ -1,7 +1,7 @@
 namespace DriverScout.Core;
 
 public enum TopologyOrigin { Windows, Report }
-public enum ParentQuality { Linked, Unknown, Missing, Ambiguous, Cycle, DepthLimit }
+public enum ParentQuality { Linked, Unknown, Missing, Ambiguous, Cycle, DepthLimit, MixedPresence }
 
 public sealed record DeviceTopology(string? ParentInstanceId = null, string[]? LocationPaths = null,
     string? LocationInfo = null, Guid? ContainerId = null, string? EnumeratorName = null,
@@ -15,7 +15,7 @@ public sealed class TopologyNode(Device device, int number)
     public int Number { get; } = number;
     public TopologyNode? Parent { get; internal set; }
     public ParentQuality Quality { get; internal set; }
-    public int Problems { get; internal set; } = device.Status.State is DeviceState.Problem or DeviceState.MissingDriver or DeviceState.Disabled ? 1 : 0;
+    public int Problems { get; internal set; } = !device.IsAbsent && device.Status.State is DeviceState.Problem or DeviceState.MissingDriver or DeviceState.Disabled ? 1 : 0;
     internal List<TopologyNode> Branches { get; } = [];
     public IReadOnlyList<TopologyNode> Children => Branches;
     internal int Depth { get; set; }
@@ -111,7 +111,9 @@ public sealed class TopologyIndex
                 node.Color = 2;
                 if (node.Parent is { } parent)
                 {
-                    if (parent.Depth >= MaxDepth)
+                    if (parent.Device.Presence != node.Device.Presence)
+                        node.Detach(ParentQuality.MixedPresence);
+                    else if (parent.Depth >= MaxDepth)
                         node.Detach(ParentQuality.DepthLimit);
                     else
                     {

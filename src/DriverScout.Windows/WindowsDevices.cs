@@ -20,9 +20,11 @@ public static unsafe class WindowsDevices
 
     private delegate int ReadBytes(byte* buffer, uint size, out uint type, out uint required);
 
-    public static Device[] Scan(CancellationToken cancellation)
+    public static Device[] Scan(CancellationToken cancellation) => Scan(cancellation, false);
+
+    public static Device[] Scan(CancellationToken cancellation, bool includeNonPresent)
     {
-        using var set = SetupDiGetClassDevsW(0, 0, 0, PresentAllClasses);
+        using var set = SetupDiGetClassDevsW(0, 0, 0, includeNonPresent ? AllClasses : PresentAllClasses);
         if (set.IsInvalid)
             throw new Win32Exception(Marshal.GetLastPInvokeError());
 
@@ -107,10 +109,25 @@ public static unsafe class WindowsDevices
                 PropertyData.ReadGuid(Property("BusTypeGuid", new(DeviceProperties, 21), PropertyData.GuidType)),
                 Number("BusNumber", 23), Number("Address", 30), Number("RemovalPolicy", 33));
 
-            var gone = result == NoSuchDevNode || issues.Any(issue => issue.State == PropertyReadState.DeviceGone);
-            devices.Add(new Device(friendlyName, description, manufacturer, deviceClass, DeviceStrings.ReadString(instance),
-                hardware, compatible, new(result, result == 0 ? flags : null, problem, gone), key, provider, version, inf)
+            var instanceId = DeviceStrings.ReadString(instance);
+            var present = PropertyData.Boolean(Property("IsPresent", new(BusProperties, 5), PropertyData.BooleanType));
+            uint? locate = null;
+            if (present is null && includeNonPresent && !string.IsNullOrWhiteSpace(instanceId))
             {
+                cancellation.ThrowIfCancellationRequested();
+                locate = Locate(out _, instanceId, 0); // CM_LOCATE_DEVNODE_NORMAL finds configured devices only.
+                if (locate != 0)
+                    issues.Add(new("CM_Locate_DevNode", PropertyReadState.ApiError, (int)locate.Value));
+            }
+            // Phantom devnodes routinely have no live CONFIGRET status.
+            var lost = issues.Any(issue => issue.State == PropertyReadState.DeviceGone) ||
+                result == NoSuchDevNode && (!includeNonPresent || present == true);
+            var evidence = PresenceEvidence.Resolve(includeNonPresent, present, locate, lost);
+            devices.Add(new Device(friendlyName, description, manufacturer, deviceClass, instanceId,
+                hardware, compatible, new(result, result == 0 ? flags : null, problem, evidence.Disappeared), key, provider, version, inf)
+            {
+                Presence = evidence.Value,
+                PresenceSource = evidence.Source,
                 Topology = topology,
                 Diagnostics = diagnostics,
                 PropertyIssues = issues.ToArray()

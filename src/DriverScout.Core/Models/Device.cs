@@ -38,6 +38,10 @@ public sealed record Device(
     string[] HardwareIds, string[] CompatibleIds, DeviceStatus Status,
     string? DriverKey = null, string? DriverProvider = null, string? DriverVersion = null, string? DriverInf = null)
 {
+    public Presence Presence { get; init; }
+    public PresenceSource PresenceSource { get; init; }
+    public bool IsAbsent => Presence == Presence.NotPresent;
+    public bool Matches(DeviceFilter filter) => filter == DeviceFilter.All || !IsAbsent && Status.Matches(filter);
     public InstallHistory? Installation { get; init; }
     public DeviceTopology? Topology { get; init; }
     public WindowsDiagnostics? Diagnostics { get; init; }
