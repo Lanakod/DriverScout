@@ -19,6 +19,7 @@ internal static class Program
         ApplicationConfiguration.Initialize();
         var computer = WindowsDevices.Computer();
         Func<CancellationToken, Device[]> scan = WindowsDevices.Scan;
+        Func<CancellationToken, Device[]> registered = token => WindowsDevices.Scan(token, true);
 #if DEBUG
         if (args.Contains("--fixture", StringComparer.Ordinal))
         {
@@ -32,7 +33,7 @@ internal static class Program
                 settings.Language = "en";
             if (args.Contains("--fixture-ru", StringComparer.Ordinal))
                 settings.Language = "ru";
-            scan = _ =>
+            registered = scan = _ =>
             {
                 using var input = typeof(Program).Assembly.GetManifestResourceStream("DriverScout.Fixture")!;
                 return JsonSerializer.Deserialize<Device[]>(input, new JsonSerializerOptions(JsonSerializerDefaults.Web)) ?? [];
@@ -43,7 +44,7 @@ internal static class Program
         var reportIndex = Array.IndexOf(args, "--open");
         var report = reportIndex >= 0 ? args.ElementAtOrDefault(reportIndex + 1) ?? "" :
             args.FirstOrDefault(arg => !arg.StartsWith('-') && arg.EndsWith(".json", StringComparison.OrdinalIgnoreCase));
-        using var window = new MainForm(settings, error, scan, computer, args.Contains("--manual", StringComparer.Ordinal), report);
+        using var window = new MainForm(settings, error, scan, computer, args.Contains("--manual", StringComparer.Ordinal), report, registered);
 #if DEBUG
         if (args.Contains("--fixture", StringComparer.Ordinal) && args.Contains("--fixture-layout", StringComparer.Ordinal))
         {

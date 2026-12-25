@@ -17,7 +17,7 @@ public static class DeviceGroups
 
     public static IEnumerable<DeviceGroup> Create(IEnumerable<Device> devices) =>
         devices.Select((device, index) => (Device: device, Key: HardwareKey(device), Index: index))
-            .GroupBy(entry => (entry.Key, entry.Device.Status.State, entry.Device.Status.ProblemCode,
+            .GroupBy(entry => (entry.Key, entry.Device.Presence, entry.Device.Status.State, entry.Device.Status.ProblemCode,
                 Ungrouped: entry.Key is null ? entry.Index : -1))
             .Select(group => new DeviceGroup(group.First().Device.HardwareIds.FirstOrDefault() ?? "",
                 group.Select(entry => entry.Device).ToArray()));

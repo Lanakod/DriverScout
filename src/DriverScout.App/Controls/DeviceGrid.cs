@@ -69,9 +69,9 @@ internal sealed class DeviceGrid : DataGridView
         {
             if (e.RowIndex >= 0 && e.ColumnIndex == 3 && RowDevice(Rows[e.RowIndex]) is { } device)
             {
-                var color = UiTheme.Status(device.Status.State);
+                var color = device.IsAbsent ? UiTheme.Colors.Muted : UiTheme.Status(device.Status.State);
                 e.CellStyle!.ForeColor = color;
-                if (!UiTheme.HighContrast)
+                if (!UiTheme.HighContrast && !device.IsAbsent)
                     e.CellStyle.SelectionForeColor = color;
             }
         };
@@ -237,7 +237,8 @@ internal sealed class DeviceGrid : DataGridView
                 var title = group is null ? name : $"×{group.Devices.Count} {name} · {group.Identifier}";
                 var code = device.Status.ProblemCode?.ToString() ?? "—";
                 var complete = group?.Devices.All(processed.Contains) ?? processed.Contains(device);
-                var status = "● " + _labels.State(device.Status.State);
+                var status = device.IsAbsent ? "○ " + device.Presence.Describe(_labels) :
+                    (device.Presence == Presence.Unknown ? "? " : "● ") + _labels.State(device.Status.State);
                 if (complete)
                     status += " · " + T("Обработано", "Processed");
                 var index = pending.Count;
@@ -247,7 +248,7 @@ internal sealed class DeviceGrid : DataGridView
                 row.Tag = (object?)group ?? device;
                 row.Cells[0].ToolTipText = device.Class;
                 row.Cells[1].ToolTipText = group is null ? name : title + "\n" + T("Enter раскрывает группу", "Press Enter to expand");
-                row.Cells[3].ToolTipText = complete ? status : _labels.Problem(device.Status);
+                row.Cells[3].ToolTipText = device.Presence.Describe(_labels) + " · " + (complete || device.IsAbsent ? status : _labels.Problem(device.Status));
                 if (ReferenceEquals(device, previous) ||
                     (group is not null && previous is DeviceGroup old && ReferenceEquals(device, old.Devices[0])) ||
                     (select is null && device.InstanceId.Length > 0 &&

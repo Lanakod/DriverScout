@@ -25,6 +25,10 @@ DriverScout helps IT support staff find suitable drivers for problem devices. It
 
 ## Interface
 
+Open **Device presence** in the additional actions menu. **Not present** lists retained registrations. A device disabled in Device Manager can still be present. Search and filters apply in both table and tree views.
+
+After a PnP notification, press F5 to refresh. Automatic rescanning is opt-in for the session. Open the hardware event journal from the same menu. [Coverage, freshness and limitations](docs/PRESENCE.md)
+
 Choose **Devices by connection** from the additional actions menu. Search and filters keep ancestors visible. Use **Go to parent** to move up one level. Select all devices for the broadest view. Advanced details show location paths and bus properties. [Scope and privacy](docs/TOPOLOGY.md)
 
 In 0.1.5 open device details for Windows status and ID matches. Request installation history on demand. Decode multiple IDs offline, preview the destination and choose support card fields. Sort using column headers. Launch the GUI with `--no-save-settings` to suppress settings writes.

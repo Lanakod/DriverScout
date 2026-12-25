@@ -7,7 +7,11 @@ namespace DriverScout.Windows;
 
 internal static unsafe partial class SetupApi
 {
-    internal const uint PresentAllClasses = 0x06;
+    internal const uint AllClasses = 0x04;
+    internal const uint PresentAllClasses = AllClasses | 0x02;
+
+    [LibraryImport("cfgmgr32.dll", EntryPoint = "CM_Locate_DevNodeW", StringMarshalling = StringMarshalling.Utf16)]
+    internal static partial uint Locate(out uint node, string instanceId, uint flags);
     internal const int InsufficientBuffer = 122;
     internal const int NoMoreItems = 259;
 

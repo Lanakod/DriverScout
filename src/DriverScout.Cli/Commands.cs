@@ -7,14 +7,15 @@ namespace DriverScout.Cli;
 
 public sealed class Commands(TextWriter output, TextWriter errors, Func<CancellationToken, Device[]> scan,
     Func<ComputerInfo> computer, string version,
-    Func<string, string?, bool, CancellationToken, Task<LogAnalysis>>? readLog = null)
+    Func<string, string?, bool, CancellationToken, Task<LogAnalysis>>? readLog = null,
+    Func<CancellationToken, Device[]>? scanRegistered = null)
 {
     private static readonly Labels English = new("en");
 
     private const string Help = """
         DriverScout CLI
         --help | --version | --licenses
-        scan [--missing | --problems | --all] [--format txt|csv|json|html] [--output FILE|-]
+        scan [--missing | --problems | --all] [--include-non-present] [--format txt|csv|json|html] [--output FILE|-]
              [--include-instance-ids] [--include-driver-key] [--fail-on-missing]
         search --id ID [--format txt|json]
         decode --id ID [--format txt|json]
@@ -86,7 +87,9 @@ public sealed class Commands(TextWriter output, TextWriter errors, Func<Cancella
         Device[] devices;
         try
         {
-            devices = scan(cancellation);
+            devices = options.ContainsKey("--include-non-present")
+                ? (scanRegistered ?? throw new IOException("Registered device scan unavailable."))(cancellation)
+                : scan(cancellation);
         }
         catch (Exception ex) when (ex is Win32Exception or IOException or UnauthorizedAccessException)
         {
@@ -95,10 +98,13 @@ public sealed class Commands(TextWriter output, TextWriter errors, Func<Cancella
 
         devices = HardwareCatalog.Enrich(devices, cancellation);
 
-        var snapshot = new DiagnosticSnapshot(host, devices, ReportScope.All, true, true, scannedAt, version);
+        var snapshot = new DiagnosticSnapshot(host, devices, ReportScope.All, true, true, scannedAt, version)
+        {
+            ScanCoverage = options.ContainsKey("--include-non-present") ? ScanCoverage.AllRegistered : ScanCoverage.PresentOnly
+        };
         var text = Reports.Render(format, host, devices, providers, English, options.ContainsKey("--include-instance-ids"),
             new(scope, version, scannedAt, target, Snapshot: snapshot, IncludeDriverKey: options.ContainsKey("--include-driver-key")));
-        var exit = options.ContainsKey("--fail-on-missing") && devices.Any(d => d.Status.State == DeviceState.MissingDriver) ? 6 : 0;
+        var exit = options.ContainsKey("--fail-on-missing") && devices.Any(d => d.Matches(DeviceFilter.MissingDriver)) ? 6 : 0;
         return await Write(text, options.GetValueOrDefault("--output"), exit, cancellation);
     }
 
@@ -189,8 +195,10 @@ public sealed class Commands(TextWriter output, TextWriter errors, Func<Cancella
                 options: new(ReportScope.All, version, Snapshot: snapshot));
             return await Write(details, null, 0, cancellation);
         }
+        var counts = PresenceCounts.From(snapshot.Devices);
         var text = format == ReportFormat.Text
             ? $"{snapshot.Computer.Windows} {snapshot.Computer.Architecture} | {snapshot.Scope} | {snapshot.Devices.Count} records" +
+                $" | {snapshot.ScanCoverage} | {snapshot.SnapshotFreshness} | Present {counts.Present}, Not present {counts.NotPresent}, Unknown {counts.Unknown}" +
                 (snapshot.FailedAttempt is { } failure ? Environment.NewLine + failure.DescribeStale(snapshot.ScannedAt, English) : "")
             : JsonSerializer.Serialize(new
             {
@@ -200,13 +208,17 @@ public sealed class Commands(TextWriter output, TextWriter errors, Func<Cancella
                 computer = snapshot.Computer,
                 scope = JsonNamingPolicy.CamelCase.ConvertName(snapshot.Scope.ToString()),
                 isComplete = snapshot.IsComplete,
+                snapshot.ScanCoverage,
+                snapshot.SnapshotFreshness,
+                snapshot.LastHardwareChangeAt,
+                presence = counts,
                 isStale = snapshot.IsStale,
                 failedAttempt = snapshot.FailedAttempt,
                 windowsDiagnostics = snapshot.Devices.Count(d => d.Diagnostics is not null),
                 installationHistories = snapshot.Devices.Count(d => d.Installation is not null),
                 deviceCount = snapshot.Devices.Count,
-                missingDriver = snapshot.Devices.Count(d => d.Status.State == DeviceState.MissingDriver),
-                statusUnavailable = snapshot.Devices.Count(d => d.Status.State == DeviceState.Unknown)
+                missingDriver = snapshot.Devices.Count(d => d.Matches(DeviceFilter.MissingDriver)),
+                statusUnavailable = snapshot.Devices.Count(d => d.Matches(DeviceFilter.Unknown))
             }, new JsonSerializerOptions(JsonSerializerDefaults.Web)
             {
                 Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter(JsonNamingPolicy.CamelCase) }
@@ -250,7 +262,7 @@ public sealed class Commands(TextWriter output, TextWriter errors, Func<Cancella
 
     private static Dictionary<string, string?> Parse(string command, string[] arguments)
     {
-        string[] flags = command == "scan" ? ["--missing", "--problems", "--all", "--include-instance-ids", "--include-driver-key", "--fail-on-missing"] :
+        string[] flags = command == "scan" ? ["--missing", "--problems", "--all", "--include-non-present", "--include-instance-ids", "--include-driver-key", "--fail-on-missing"] :
             command == "diagnostics" ? ["--setupapi-log", "--include-log-excerpt"] :
             command == "inspect" ? ["--details"] : [];
         string[] values = command switch

@@ -74,9 +74,10 @@ internal sealed class ConnectionTree : TreeView
             var device = item.Device;
             var context = _matches.Contains(item) ? "" : _labels.T("[Контекст] ", "[Context] ");
             var count = item.Problems == 0 ? "" : _labels.T($" · проблем в ветви: {item.Problems}", $" · problems in branch: {item.Problems}");
-            var state = device.Status.State == DeviceState.Healthy ? "" : $"[{_labels.State(device.Status.State)}] ";
+            var presence = device.Presence == Presence.Present ? "" : $"[{device.Presence.Describe(_labels)}] ";
+            var state = device.IsAbsent || device.Status.State == DeviceState.Healthy ? "" : $"[{_labels.State(device.Status.State)}] ";
             var name = string.IsNullOrWhiteSpace(device.Name) ? device.Class : device.Name;
-            var node = new TreeNode($"{context}{state}{name} · #{item.Number}{count}") { Tag = item };
+            var node = new TreeNode($"{context}{presence}{state}{name} · #{item.Number}{count}") { Tag = item };
             if (item.Children.Any(_included.Contains))
                 node.Nodes.Add("…");
             list.Add(node);
@@ -129,6 +130,7 @@ internal sealed class ConnectionTree : TreeView
 
     internal static string Reason(ParentQuality quality, Labels labels) => quality switch
     {
+        ParentQuality.MixedPresence => labels.T("Связь с другим состоянием присутствия", "Different parent presence"),
         ParentQuality.Missing => labels.T("Родитель вне снимка", "Parent outside snapshot"),
         ParentQuality.Cycle => labels.T("Циклическая связь", "Cyclic link"),
         ParentQuality.DepthLimit => labels.T("Предел глубины", "Depth limit"),

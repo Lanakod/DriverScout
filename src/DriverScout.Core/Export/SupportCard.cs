@@ -33,7 +33,8 @@ public static partial class SupportCard
         Field(TicketField.Manufacturer, labels.T("Производитель", "Manufacturer"), Safe(device.Manufacturer));
         Field(TicketField.Platform, labels.T("Платформа", "Platform"),
             string.Join(' ', new[] { Safe(computer.Windows), Safe(computer.Architecture) }.Where(s => s is not null)));
-        Field(TicketField.Problem, "Problem Code", (device.Status.ProblemCode?.ToString() ?? "—") + " · " + labels.Problem(device.Status));
+        Field(TicketField.Problem, "Problem Code", device.IsAbsent ? device.Presence.Describe(labels) :
+            (device.Status.ProblemCode?.ToString() ?? "—") + " · " + labels.Problem(device.Status));
         var diagnostic = device.Diagnostics;
         Field(TicketField.Context, "NTSTATUS", diagnostic is null ? null : (diagnostic with { StatusMessage = null }).StatusText(labels));
         Field(TicketField.Hardware, "Hardware IDs", string.Join(Environment.NewLine, device.HardwareIds.Where(Allowed)));
@@ -43,7 +44,7 @@ public static partial class SupportCard
             new[] { Safe(device.DriverProvider), Safe(device.DriverVersion), Safe(device.DriverInf) }.Where(v => v is not null)));
         Field(TicketField.Identification, labels.T("Локальная база", "Local database"),
             device.Identification is { } info ? $"{info.ModelQuery ?? info.Vendor} · {info.Source} {info.Snapshot}" : null);
-        Field(TicketField.Advice, labels.T("Сводка", "Summary"), labels.DiagnosticHint(device) ?? labels.State(device.Status.State));
+        Field(TicketField.Advice, labels.T("Сводка", "Summary"), device.IsAbsent ? device.Presence.Describe(labels) : labels.DiagnosticHint(device) ?? labels.State(device.Status.State));
         var source = imported ? labels.T("Отчёт", "Report") : labels.T("Локальный снимок", "Local snapshot");
         Field(TicketField.Source, labels.T("Источник", "Source"), $"DriverScout {version} · {source} · " +
             (scannedAt?.ToString("O") ?? unknown) + (stale ? labels.T(" · Устарел", " · Stale") : ""));

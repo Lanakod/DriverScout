@@ -138,6 +138,8 @@ internal sealed class ExportOptions : Form
             body.Add(warning);
         }
 
+        if (snapshot?.SnapshotFreshness == SnapshotFreshness.HardwareChanged)
+            body.Add(Ui.Label(labels.T("Изменения PnP: данные могли устареть.", "PnP changes: snapshot may be stale."), Ui.TextStyle.Heading));
         body.Add(Ui.Label(labels.T("Профиль для передачи", "Sharing profile"), Ui.TextStyle.Heading));
         var preview = Ui.Label(labels.T(
             "В отчёте: сведения о ПК, устройствах и драйверах, диагностические данные. HTML и JSON включают встроенные поисковые ссылки.",

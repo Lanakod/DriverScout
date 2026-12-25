@@ -30,7 +30,8 @@ internal static class Program
         }
         var version = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?
             .InformationalVersion.Split('+')[0] ?? "";
-        var commands = new Commands(Console.Out, Console.Error, WindowsDevices.Scan, WindowsDevices.Computer, version);
+        var commands = new Commands(Console.Out, Console.Error, WindowsDevices.Scan, WindowsDevices.Computer, version,
+            scanRegistered: token => WindowsDevices.Scan(token, true));
         return await commands.RunAsync(args, cancellation.Token);
     }
 }
