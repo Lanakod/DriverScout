@@ -10,6 +10,10 @@
 
 ## Checklist
 
+- [ ] Topic branch from `dev` into `dev`, release from `dev` into `master`, or post-release sync from `master` into `dev`.
+- [ ] English Conventional Commits and no generated indexes.
+- [ ] For releases, obtain owner approval before publication and sync back without rewriting history. Delete only merged temporary branches.
+
 - [ ] The project builds.
 - [ ] Tests pass.
 - [ ] Changes work with standard user permissions.

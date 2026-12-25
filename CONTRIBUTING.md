@@ -1,6 +1,6 @@
 # Contributing to DriverScout
 
-Install the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) on Windows x64. Clone the repository and create a topic branch from master.
+Install the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) on Windows x64. Start `feat/*`, `enhancement/*` or `fix/*` from the latest `dev`. Use Graphify when a current graph is available. Keep generated indexes such as `graphify-out/` out of commits.
 
     git clone https://github.com/Lanakod/DriverScout.git
     cd DriverScout
@@ -10,6 +10,8 @@ Install the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) on 
 
 Use the repository's EditorConfig settings. Keep WinForms and Windows API calls in DriverScout.App and portable logic in DriverScout.Core. Exercise changes with the xUnit suite and test affected UI flows on Windows. The Debug build supports synthetic PnP devices with the --fixture argument.
 
-Use [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) in English. Open a pull request against master with a linked issue, test results and screenshots for UI changes.
+Use [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) in English. Open a pull request against `dev` with a linked issue, test results and screenshots for UI changes. Remove merged topic branches after checking for outstanding work.
+
+Open release PRs from `dev` to `master`. Publish only after explicit owner approval by tagging a commit in the history of `master`. After publication, merge `master` back into `dev` through a PR. Preserve both branches and their history.
 
 Contributions must comply with [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE). Check the license of any test or production dependency and document additions in the pull request.
