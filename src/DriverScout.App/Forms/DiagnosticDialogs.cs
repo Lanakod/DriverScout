@@ -18,6 +18,7 @@ internal sealed class ComparisonForm : Form
         Ui.Wrap(summary, body);
         body.Add(summary);
         var dates = Ui.Label($"{Time(diff.BeforeTime)} → {Time(diff.AfterTime)}", Ui.TextStyle.Muted);
+        dates.Text += $" · {diff.BeforeCoverage} → {diff.AfterCoverage} · {diff.BeforeFreshness} → {diff.AfterFreshness}";
         Ui.Wrap(dates, body);
         body.Add(dates);
         foreach (var warning in diff.Warnings)
@@ -48,7 +49,7 @@ internal sealed class ComparisonForm : Form
         {
             var row = grid.Rows.Add(SnapshotDiff.KindText(change.Kind, labels), change.Name,
                 change.BeforeCode?.ToString() ?? "—", change.AfterCode?.ToString() ?? "—");
-            grid.Rows[row].Cells[1].ToolTipText = change.Name;
+            grid.Rows[row].Cells[1].ToolTipText = change.Name + Environment.NewLine + change.Context(labels);
         }
         body.Add(grid, SizeType.Percent, 100);
 

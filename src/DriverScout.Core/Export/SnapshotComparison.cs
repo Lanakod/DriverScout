@@ -8,12 +8,30 @@ public enum ChangeKind { Fixed, NewProblem, StillProblem, ProblemCodeChanged, Di
 public enum MatchEvidence { InstanceId, Hardware, Unmatched }
 public enum ComparisonWarning { OperatingSystem, ComputerModel, Scope, DifferentSource, ImportedIdentity, StaleSnapshot }
 
-public sealed record DeviceChange(ChangeKind Kind, string Name, uint? BeforeCode, uint? AfterCode, MatchEvidence Evidence);
+public sealed record DeviceChange(ChangeKind Kind, string Name, uint? BeforeCode, uint? AfterCode, MatchEvidence Evidence)
+{
+    public Presence? BeforePresence { get; init; }
+    public Presence? AfterPresence { get; init; }
+    public ParentQuality? BeforeConnection { get; init; }
+    public ParentQuality? AfterConnection { get; init; }
+
+    public string Context(Labels labels)
+    {
+        string Side(Presence? presence, ParentQuality? link) => presence is { } state
+            ? $"{state.Describe(labels)} · {link}" : labels.T("Нет строки", "No row");
+        return $"{Side(BeforePresence, BeforeConnection)} → {Side(AfterPresence, AfterConnection)}";
+    }
+}
 
 public sealed record SnapshotDiff(DateTimeOffset? BeforeTime, DateTimeOffset? AfterTime,
     int BeforeMissing, int AfterMissing, int Fixed, int NewProblems,
     IReadOnlyList<ComparisonWarning> Warnings, IReadOnlyList<DeviceChange> Changes)
 {
+    public ScanCoverage BeforeCoverage { get; init; }
+    public ScanCoverage AfterCoverage { get; init; }
+    public SnapshotFreshness BeforeFreshness { get; init; }
+    public SnapshotFreshness AfterFreshness { get; init; }
+
     public string ToJson() => JsonSerializer.Serialize(this, new JsonSerializerOptions(JsonSerializerDefaults.Web)
     {
         WriteIndented = true,
@@ -28,10 +46,12 @@ public sealed record SnapshotDiff(DateTimeOffset? BeforeTime, DateTimeOffset? Af
     {
         var text = new StringBuilder().AppendLine(Summary(labels))
             .AppendLine($"{BeforeTime:O} → {AfterTime:O}");
+        text.AppendLine($"{labels.T("Охват", "Coverage")}: {BeforeCoverage} → {AfterCoverage}");
+        text.AppendLine($"{labels.T("Актуальность", "Freshness")}: {BeforeFreshness} → {AfterFreshness}");
         foreach (var warning in Warnings)
             text.AppendLine(WarningText(warning, labels));
         foreach (var change in Changes)
-            text.AppendLine($"{KindText(change.Kind, labels)} | {change.Name} | {change.BeforeCode} → {change.AfterCode}");
+            text.AppendLine($"{KindText(change.Kind, labels)} | {change.Name} | {change.BeforeCode} → {change.AfterCode} | {change.Context(labels)}");
         return text.ToString();
     }
 
@@ -89,11 +109,14 @@ public static class SnapshotComparison
 
         var left = before.Devices;
         var right = after.Devices;
+        var oldLinks = new TopologyIndex(left, cancellation);
+        var newLinks = new TopologyIndex(right, cancellation);
         var usedLeft = new bool[left.Count];
         var usedRight = new bool[right.Count];
         var changes = new List<DeviceChange>();
         var newProblems = 0;
         var sameLocalComputer = !before.IsStale && !after.IsStale && before.ScanCoverage == after.ScanCoverage &&
+            before.IsComplete && after.IsComplete && before.Scope == after.Scope &&
             !modelDiffers && !before.Imported && !after.Imported;
         Match(device => device.InstanceId, MatchEvidence.InstanceId);
         if (before.Imported && after.Imported)
@@ -125,7 +148,13 @@ public static class SnapshotComparison
         }
 
         return new(before.ScannedAt, after.ScannedAt, left.Count(IsMissing), right.Count(IsMissing),
-            changes.Count(change => change.Kind == ChangeKind.Fixed), newProblems, warnings, changes);
+            changes.Count(change => change.Kind == ChangeKind.Fixed), newProblems, warnings, changes)
+        {
+            BeforeCoverage = before.ScanCoverage,
+            AfterCoverage = after.ScanCoverage,
+            BeforeFreshness = before.SnapshotFreshness,
+            AfterFreshness = after.SnapshotFreshness
+        };
 
         void Match(Func<Device, string?> key, MatchEvidence evidence)
         {
@@ -151,7 +180,13 @@ public static class SnapshotComparison
         }
 
         void Add(ChangeKind kind, Device? old, Device? current, MatchEvidence evidence) =>
-            changes.Add(new(kind, (current ?? old)!.Name, old?.Status.ProblemCode, current?.Status.ProblemCode, evidence));
+            changes.Add(new(kind, Reports.DisplayName((current ?? old)!, false), old?.Status.ProblemCode, current?.Status.ProblemCode, evidence)
+            {
+                BeforePresence = old?.Presence,
+                AfterPresence = current?.Presence,
+                BeforeConnection = old is null ? null : oldLinks.Lookup(old)?.Quality,
+                AfterConnection = current is null ? null : newLinks.Lookup(current)?.Quality
+            });
     }
 
     private static Dictionary<string, List<int>> Index(IReadOnlyList<Device> devices, bool[] used, Func<Device, string?> keyFor)

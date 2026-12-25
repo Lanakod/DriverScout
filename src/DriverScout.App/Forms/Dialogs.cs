@@ -110,7 +110,7 @@ internal sealed class ExportOptions : Form
         {
             ReportScope.MissingDriver => labels.T("Только без драйвера", "Missing drivers only"),
             ReportScope.AllProblems => labels.Filter(DeviceFilter.AllProblems),
-            ReportScope.CurrentFilter => labels.T("Устройства текущего фильтра", "Currently displayed devices"),
+            ReportScope.CurrentFilter => labels.T("По фильтру (без контекста дерева)", "Filter matches (exclude tree context)"),
             ReportScope.All => labels.Filter(DeviceFilter.All),
             _ => labels.Filter(DeviceFilter.Actionable)
         }, initialScope);
