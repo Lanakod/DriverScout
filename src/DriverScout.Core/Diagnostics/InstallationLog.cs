@@ -15,11 +15,15 @@ public sealed record InstallHistory(LogOrigin Origin, DateTimeOffset CheckedAt, 
     InstallAttempt? Last, InstallAttempt? LastCompleted)
 {
     public string[]? SanitizedExcerpt { get; init; }
+    public bool? ManualInstance { get; init; }
 
     public IEnumerable<string> Lines(Labels labels)
     {
         yield return (Origin == LogOrigin.Local ? labels.T("Локальный", "Local") : labels.T("Предоставленный", "Supplied")) +
             $" SetupAPI.dev.log · {CheckedAt:O}";
+        if (ManualInstance == true)
+            yield return labels.T("Instance ID указан вручную. Принадлежность устройству не подтверждена.",
+                "Instance ID entered manually. Device identity is unconfirmed.");
         if (Limited)
             yield return labels.T("Анализ неполный: достигнут лимит или журнал изменился.",
                 "Partial analysis: a limit was reached or the log changed.");
@@ -222,7 +226,8 @@ public static partial class InstallationLog
         {
             EndSection(false);
             return new(new(origin, checkedAt, _last is null ? LogReadState.NotFound : LogReadState.Found,
-                limited || _limited, _last, _complete) { SanitizedExcerpt = _safe }, _raw);
+                limited || _limited, _last, _complete)
+            { SanitizedExcerpt = _safe }, _raw);
         }
 
         private static DateTime? ReadTime(string text)

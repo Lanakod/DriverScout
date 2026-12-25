@@ -33,7 +33,7 @@ public sealed class DeepDiagnosticsTests
     public void SchemaThreeRoundTripsWindowsPropertiesAndSanitizedHistory()
     {
         var log = Analyze();
-        var report = Export(Example with { Installation = log.Summary }, excerpt: true);
+        var report = Export(Example with { Installation = log.Summary with { ManualInstance = true } }, excerpt: true);
         Assert.DoesNotContain("PrivateUser", report);
         Assert.DoesNotContain("PERSONAL", report);
         Assert.DoesNotContain("SECRET123", report);
@@ -46,6 +46,8 @@ public sealed class DeepDiagnosticsTests
         Assert.Equal(InstallOutcome.Failed, clone.Installation?.LastCompleted?.Outcome);
         Assert.Equal(5u, clone.Installation?.Last?.ExitCode);
         Assert.Equal(log.Summary.CheckedAt, clone.Installation?.CheckedAt);
+        Assert.True(clone.Installation?.ManualInstance);
+        Assert.Contains("Device identity is unconfirmed", string.Join(" ", clone.Installation!.Lines(English)));
         Assert.Equal(log.Summary.Last?.Started, clone.Installation?.Last?.Started);
         Assert.Equal(log.Summary.SanitizedExcerpt, clone.Installation?.SanitizedExcerpt);
         Assert.DoesNotContain("sanitizedExcerpt", Export(clone));
@@ -135,8 +137,13 @@ public sealed class DeepDiagnosticsTests
     [InlineData(true)]
     public void TicketAllowsOmissionAndDropsPathsInstanceAndEndpoints(bool markdown)
     {
-        var row = Example with { Description = @"C:\Users\Joe", Manufacturer = "https://example.test/?secret=42",
-            HardwareIds = [Id, Instance, @"USB\VID_0001&PID_0002&SN_SECRET123"], Installation = Analyze().Summary };
+        var row = Example with
+        {
+            Description = @"C:\Users\Joe",
+            Manufacturer = "https://example.test/?secret=42",
+            HardwareIds = [Id, Instance, @"USB\VID_0001&PID_0002&SN_SECRET123"],
+            Installation = Analyze().Summary
+        };
         var sections = SupportCard.Fields(row, Host with { Model = "ADMINPC" }, English, "0.1.5", DateTimeOffset.UnixEpoch, true);
         var ticket = SupportCard.Render(sections, sections.Keys.Where(k => k != TicketField.Name), markdown);
         foreach (var value in new[] { "Sample", "SECRET123", "PRIVATE-KEY", "://", "ADMINPC", "Joe", "PERSONAL" })

@@ -18,6 +18,7 @@ internal static class DiagnosticPreview
         var body = Ui.Stack(12);
         var area = TextArea(caption);
         area.Text = content;
+        form.Shown += (_, _) => area.Select(0, 0);
         body.Add(Ui.Field(area), SizeType.Percent, 100);
         var buttons = Ui.Row(wrap: true);
         buttons.Controls.Add(Ui.Button(labels.T("Копировать", "Copy"), () => Ui.Copy(form, content, labels), Glyph.Clipboard));
@@ -230,7 +231,10 @@ internal sealed class InstallationForm : Form
                 var analysis = await SetupLogReader.ReadAsync(_instance.Text.Trim(), file, imported, operation.Token);
                 if (operation.IsCancellationRequested || IsDisposed)
                     return;
-                _analysis = analysis;
+                _analysis = analysis with
+                {
+                    Summary = analysis.Summary with { ManualInstance = imported && device.InstanceId.Length == 0 }
+                };
                 _raw.Checked = _publish.Checked = false;
                 Display();
             }

@@ -106,6 +106,26 @@ public sealed class InstallationLogTests
         Assert.Throws<OperationCanceledException>(() => InstallationLog.Parse(stream, Id, LogOrigin.Local, stop.Token));
     }
 
+    [Fact]
+    public void HardwareIdAloneCannotEstablishIdentity()
+    {
+        Assert.Equal(LogReadState.MissingInstance, Read(Success, @"USB\VID_1000&PID_2000").Summary.State);
+    }
+
+    [Fact]
+    public void FileShrinkAndGrowthAreMarkedPartial()
+    {
+        using var smaller = new ChangedLog(Encoding.UTF8.GetBytes(Success), 100);
+        using var larger = new ChangedLog(Encoding.UTF8.GetBytes(Success), -10);
+        Assert.True(InstallationLog.Parse(smaller, Id, LogOrigin.Supplied, default).Summary.Limited);
+        Assert.True(InstallationLog.Parse(larger, Id, LogOrigin.Supplied, default).Summary.Limited);
+    }
+
+    private sealed class ChangedLog(byte[] bytes, int delta) : MemoryStream(bytes)
+    {
+        public override long Length => Position == 0 ? base.Length + delta : base.Length;
+    }
+
     private static LogAnalysis Read(string text, string id = Id, int budget = InstallationLog.MaxBytes)
     {
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(text));

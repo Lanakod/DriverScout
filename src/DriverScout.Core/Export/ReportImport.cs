@@ -222,7 +222,11 @@ public static class ReportImport
                 throw Invalid();
         }
 
-        return new(origin, date, state, Boolean(entry, "limited") ?? throw Invalid(), last, completed) { SanitizedExcerpt = safe };
+        return new(origin, date, state, Boolean(entry, "limited") ?? throw Invalid(), last, completed)
+        {
+            SanitizedExcerpt = safe,
+            ManualInstance = Boolean(entry, "manualInstance")
+        };
 
         InstallAttempt? Attempt(string key)
         {
