@@ -197,6 +197,7 @@ internal sealed class DeviceGrid : DataGridView
                 }
             }
             Rows.Clear();
+            var pending = new List<DataGridViewRow>();
             int? select = null;
             var groups = grouped ? DeviceGroups.Create(devices) : devices.Select(device => new DeviceGroup("", [device]));
             foreach (var group in DeviceGroups.Sort(groups, _order, _descending))
@@ -214,8 +215,10 @@ internal sealed class DeviceGrid : DataGridView
                     foreach (var device in group.Devices)
                         Add(device, null, "    ");
             }
-            if (Rows.Count > 0)
+            if (pending.Count > 0)
             {
+                // Add in one batch so the grid need not recalculate its scrollbars for every row.
+                Rows.AddRange([.. pending]);
                 CurrentCell = Rows[select ?? 0].Cells[1];
                 if (MultiSelect && (selected.Count > 0 || headers.Count > 0))
                 {
@@ -235,8 +238,10 @@ internal sealed class DeviceGrid : DataGridView
                 var status = "● " + _labels.State(device.Status.State);
                 if (complete)
                     status += " · " + T("Обработано", "Processed");
-                var index = Rows.Add(IconFor(device), prefix + title, code, status);
-                var row = Rows[index];
+                var index = pending.Count;
+                var row = (DataGridViewRow)RowTemplate.Clone();
+                row.CreateCells(this, IconFor(device), prefix + title, code, status);
+                pending.Add(row);
                 row.Tag = (object?)group ?? device;
                 row.Cells[0].ToolTipText = device.Class;
                 row.Cells[1].ToolTipText = group is null ? name : title + "\n" + T("Enter раскрывает группу", "Press Enter to expand");
