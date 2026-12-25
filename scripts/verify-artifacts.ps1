@@ -6,6 +6,7 @@ Set-StrictMode -Version Latest
 $manifest = if ($PortableOnly) { 'SHA256SUMS.portable.txt' } else { 'SHA256SUMS.txt' }
 $names = @('DriverScout-x64.exe')
 if (!$PortableOnly) { $names += @('DriverScout-x64-Lite.exe', 'DriverScout-cli-x64.exe') }
+$serials = [Collections.Generic.HashSet[string]]::new()
 $expected = foreach ($name in $names) {
     $sbom = [IO.Path]::ChangeExtension($name, 'cdx.json')
     $file = Join-Path $Directory $name
@@ -13,6 +14,12 @@ $expected = foreach ($name in $names) {
     "$digest  $name"
     $bomPath = Join-Path $Directory $sbom
     $bom = Get-Content -LiteralPath $bomPath -Raw | ConvertFrom-Json -AsHashtable
+    # actions/attest v4.2.2 requires a serial number even though CycloneDX 1.6 makes it optional.
+    if ($bom['serialNumber'] -isnot [string] -or
+        $bom.serialNumber -cnotmatch '\Aurn:uuid:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\z') {
+        throw "Invalid or missing SBOM serialNumber for attestation: $name"
+    }
+    if (!$serials.Add($bom.serialNumber)) { throw "Duplicate SBOM serialNumber: $name" }
     if ($bom.bomFormat -ne 'CycloneDX' -or $bom.specVersion -ne '1.6' -or
         $bom.metadata.component.name -cne $name -or $bom.metadata.component.hashes[0].content -cne $digest -or
         $bom.metadata.component.hashes[0].alg -ne 'SHA-256') {

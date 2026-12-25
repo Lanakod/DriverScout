@@ -130,6 +130,7 @@ foreach ($type in 'pci','usb') {
 $sbom = [ordered]@{
     bomFormat = 'CycloneDX'
     specVersion = '1.6'
+    serialNumber = "urn:uuid:$([guid]::NewGuid().ToString('D'))"
     version = 1
     metadata = @{
         component = $application
