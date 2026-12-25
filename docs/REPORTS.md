@@ -61,3 +61,7 @@ See [PnP interpretation](TOPOLOGY.md). Each device may have a flat topology obje
 | presenceCounts | Counts for emitted rows. Inspect recomputes them from devices, independently of any supplied totals. |
 
 Imported values are claims made by the source at capture time. Opening an imported report never starts a hardware scan to fill gaps or changes its freshness in response to local events. Instance IDs still require the existing explicit sharing option. Comparison warns about different coverage. An absent row cannot establish a fix. Different coverage, remote identity or a single missing row cannot prove that a device was unplugged.
+
+## 0.1.7 connection context
+
+Schema v3 remains compatible with v1–v3 import. Local node references describe connections within a snapshot. Text, HTML and CSV use readable context. A support card describes a selection. Use the full scan JSON for offline analysis. Re-exporting a filtered report cannot restore omitted devices or missing native fields. Check scope, freshness and presence before comparing. A missing or disconnected device cannot confirm a driver fix. Keep sensitive output disabled for sharing and review free text before sending.
