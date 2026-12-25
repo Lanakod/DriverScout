@@ -17,7 +17,7 @@ internal sealed partial class MainForm
 
     private void InstallationHistory()
     {
-        if (_list.SelectedDevice is not { } selected || _scanning || _importing)
+        if (SelectedDevice is not { } selected || _scanning || _importing)
             return;
         using var form = new InstallationForm(WithHistory(selected), _openedReport is not null, _labels);
         form.ShowDialog(this);
@@ -30,13 +30,14 @@ internal sealed partial class MainForm
 
     private void CreateTicket()
     {
-        if (_list.SelectedDevice is not { } device || CurrentSnapshot is not { } snapshot)
+        if (SelectedDevice is not { } device || CurrentSnapshot is not { } snapshot)
             return;
         using var form = new TicketForm(WithHistory(device), snapshot, _labels);
         form.ShowDialog(this);
     }
     private readonly LocalScanHistory _history = new();
     private SnapshotDiff? _localDiff;
+    private ToolStripMenuItem _byConnection = null!;
     private ToolStripMenuItem _multiple = null!;
     private readonly HashSet<Device> _processed = new(ReferenceEqualityComparer.Instance);
     private bool _importing;
@@ -66,13 +67,25 @@ internal sealed partial class MainForm
             Notify(T("Базовый снимок сброшен.", "Baseline snapshot cleared."));
         });
         _additional.Items.Add(new ToolStripSeparator());
-        AddToggle(T("Группировать одинаковые устройства", "Group identical devices"), enabled =>
+        _byConnection = AddToggle(T("Устройства по подключению", "Devices by connection"), enabled =>
+        {
+            _connections = enabled;
+            _tableFrame.Visible = !enabled;
+            _treeFrame.Visible = enabled;
+            Populate();
+            if (enabled)
+                _tree.Focus();
+            else
+                _list.Focus();
+        });
+        var grouping = AddToggle(T("Группировать одинаковые устройства", "Group identical devices"), enabled =>
         {
             _grouped = enabled;
             _list.ClearExpanded();
             Populate();
         });
         _multiple = AddToggle(T("Выбор нескольких устройств", "Multiple selection"), enabled => _list.MultiSelect = enabled);
+        _byConnection.CheckedChanged += (_, _) => grouping.Enabled = _multiple.Enabled = !_connections;
         _additional.Items.Add(T("Выбрать все без драйвера", "Select all missing drivers"), null, (_, _) => SelectMissing());
         _additional.Items.Add(T("Массовые действия…", "Bulk actions…"), null, (_, _) => BulkActions());
         _additional.Items.Add(new ToolStripSeparator());
@@ -321,7 +334,7 @@ internal sealed partial class MainForm
     {
         _find.Clear();
         SelectFilter(DeviceFilter.Unknown);
-        _list.Focus();
+        (_connections ? (Control)_tree : _list).Focus();
     }
 
     private string RenderReport(ReportFormat format, ReportScope scope, bool includeInstance, IReadOnlyList<Device> selection,
@@ -342,6 +355,7 @@ internal sealed partial class MainForm
     {
         if (!_hasScan)
             return;
+        _byConnection.Checked = false;
         _multiple.Checked = true;
         _find.Clear();
         SelectFilter(DeviceFilter.MissingDriver);
@@ -353,7 +367,7 @@ internal sealed partial class MainForm
 
     private void BulkActions()
     {
-        var selected = _list.SelectedDevices;
+        IReadOnlyList<Device> selected = _connections ? SelectedDevice is { } single ? [single] : [] : _list.SelectedDevices;
         if (selected.Count == 0)
         {
             Notify(T("Выберите устройства.", "Select devices first."));

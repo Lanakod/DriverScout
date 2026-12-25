@@ -17,6 +17,27 @@ internal sealed partial class MainForm : Form
     private readonly ComboBox _filter;
     private readonly TextBox _find = new() { Dock = DockStyle.Fill, Margin = new(0, 0, 0, 8) };
     private readonly DeviceGrid _list;
+    private readonly ConnectionTree _tree;
+    private readonly Control _treeFrame;
+    private readonly Control _tableFrame;
+    private bool _connections;
+    private Device[]? _indexedDevices;
+    private TopologyIndex? _connectionsIndex;
+    private Device? _previousDevice;
+    private Device? SelectedDevice => _connections ? _tree.SelectedDevice : _list.SelectedDevice;
+
+    private TopologyIndex Connections
+    {
+        get
+        {
+            if (_connectionsIndex is null || !ReferenceEquals(_indexedDevices, _devices))
+            {
+                _connectionsIndex = new TopologyIndex(_devices);
+                _indexedDevices = _devices;
+            }
+            return _connectionsIndex;
+        }
+    }
     private readonly DeviceDetails _details;
     private readonly Panel _detailScroll;
     private readonly SplitContainer _split;
@@ -57,6 +78,15 @@ internal sealed partial class MainForm : Form
         _details.SetProviders(settings);
         _detailScroll = Ui.Scroll(_details);
         _list = new DeviceGrid(_labels);
+        _tree = new ConnectionTree(_labels);
+        _tree.AfterSelect += (_, _) =>
+        {
+            if (!_populating && _connections)
+                Detail();
+        };
+        _tableFrame = Ui.Field(_list);
+        _treeFrame = Ui.Field(_tree);
+        _treeFrame.Visible = false;
         Text = $"DriverScout {Program.Version}" + (settings.NoSaveSettings
             ? T(" · Без сохранения настроек", " · No settings saved") : "");
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
@@ -127,7 +157,16 @@ internal sealed partial class MainForm : Form
                 Detail();
         };
         _list.OrderChanged += Populate;
-        _additional.Items.Insert(0, _list.OrderMenu());
+        var orderMenu = _list.OrderMenu();
+        _byConnection.CheckedChanged += (_, _) => orderMenu.Enabled = !_connections;
+        _additional.Items.Insert(0, orderMenu);
+        _additional.Items.Insert(0, new ToolStripMenuItem(T("К родителю", "Go to parent"), null, (_, _) =>
+        {
+            if (!_connections)
+                _byConnection.Checked = true;
+            _tree.GoUp();
+        }));
+        _additional.Items.Insert(0, _byConnection);
         _list.ContextMenuStrip = new ContextMenuStrip();
         _list.ContextMenuStrip.Items.Add(T("Раскрыть или свернуть группу", "Expand or collapse group"), null, (_, _) => ToggleGroup());
         _list.ContextMenuStrip.Items.Add(T("Массовые действия…", "Bulk actions…"), null, (_, _) => BulkActions());
@@ -154,7 +193,8 @@ internal sealed partial class MainForm : Form
             Panel2MinSize = 236,
             Margin = Padding.Empty
         };
-        _split.Panel1.Controls.Add(Ui.Field(_list));
+        _split.Panel1.Controls.Add(_tableFrame);
+        _split.Panel1.Controls.Add(_treeFrame);
         _split.Panel2.Controls.Add(_detailScroll);
 
         var statusBar = new StatusStrip { Dock = DockStyle.Fill, SizingGrip = true, ShowItemToolTips = true, Margin = Padding.Empty };
@@ -411,7 +451,10 @@ internal sealed partial class MainForm : Form
         try
         {
             _visibleDevices = devices;
-            _list.SetDevices(devices, _selectedInstance, _grouped, _processed);
+            if (_connections)
+                _tree.Display(Connections, devices, _previousDevice);
+            else
+                _list.SetDevices(devices, _selectedInstance, _grouped, _processed, _previousDevice);
         }
         finally
         {
@@ -437,23 +480,24 @@ internal sealed partial class MainForm : Form
 
     private void Detail()
     {
-        var device = _list.SelectedDevice;
+        var device = SelectedDevice;
+        _previousDevice = device;
         if (device is not null && device.InstanceId != _selectedInstance)
         {
             _selectedInstance = device.InstanceId;
             _detailScroll.AutoScrollPosition = Point.Empty;
         }
 
-        var statusReview = device is null && _hasScan && _list.Rows.Count == 0 &&
+        var statusReview = device is null && _hasScan && _visibleDevices.Length == 0 &&
             string.IsNullOrWhiteSpace(_find.Text) && _counts.NeedsStatusReview;
         string empty;
         if (!_hasScan)
             empty = _history.Failure is not null ? T("Не удалось просканировать устройства. Повторите попытку.", "Could not scan devices. Try again.")
                 : _scanning ? T("Ожидаем сведения об устройствах…", "Reading device information…")
                 : T("Запустите сканирование, чтобы увидеть устройства.", "Run a scan to see your devices.");
-        else if (!string.IsNullOrWhiteSpace(_find.Text) && _list.Rows.Count == 0)
+        else if (!string.IsNullOrWhiteSpace(_find.Text) && _visibleDevices.Length == 0)
             empty = T("По этому запросу ничего не найдено.", "No devices match this search.");
-        else if (_list.Rows.Count > 0)
+        else if (_visibleDevices.Length > 0)
             empty = T("Выберите устройство в списке.", "Select a device from the list.");
         else if (statusReview)
             empty = T($"Не удалось проверить статус устройств: {_counts.StatusUnavailable}.",
@@ -464,7 +508,8 @@ internal sealed partial class MainForm : Form
         else
             empty = T("Нет устройств по этому фильтру.", "No devices match this filter.");
 
-        _details.SetDevice(device is null ? null : WithHistory(device), empty, _settings.PreferredId, statusReview);
+        _details.SetDevice(device is null ? null : WithHistory(device), empty, _settings.PreferredId, statusReview,
+            device is null ? null : Connections.Lookup(device));
     }
 
     private void Manual()

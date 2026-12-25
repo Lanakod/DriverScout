@@ -53,6 +53,8 @@ public sealed class TopologyIndex
     public TopologyNode[] Roots { get; }
     private readonly Dictionary<string, TopologyNode?> _instances = new(StringComparer.OrdinalIgnoreCase);
 
+    private readonly Dictionary<Device, TopologyNode> _byDevice = new(ReferenceEqualityComparer.Instance);
+    public TopologyNode? Lookup(Device device) => _byDevice.GetValueOrDefault(device);
     public TopologyNode? Find(string id) => _instances.GetValueOrDefault(id);
 
     public TopologyIndex(IEnumerable<Device> devices, CancellationToken cancellation = default)
@@ -63,6 +65,7 @@ public sealed class TopologyIndex
         {
             cancellation.ThrowIfCancellationRequested();
             var device = node.Device;
+            _byDevice[device] = node;
             if (!string.IsNullOrWhiteSpace(device.InstanceId) && !_instances.TryAdd(device.InstanceId, node))
                 _instances[device.InstanceId] = null;
             if (device.Topology?.NodeId is uint id && !local.TryAdd(id, node))
