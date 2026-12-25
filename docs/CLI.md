@@ -40,6 +40,13 @@ Command Prompt redirection example:
 | 130 | Cancelled with Ctrl+C |
 
 See [report compatibility](REPORTS.md).
+## Presence
+
+    DriverScout-cli-x64.exe scan --all --include-non-present --format json --output registered.json
+    DriverScout-cli-x64.exe inspect --input registered.json --format json
+
+Scan still uses the present set unless --include-non-present is specified. The option changes enumeration coverage only. Use --all as well to include every registered row, including healthy and absent devices. Problem filters and --fail-on-missing exclude known absent rows. Inspect reports coverage, snapshot freshness and counts for each presence state. Use --details for per-row evidence. CLI scans are one-shot and freshness is unknown without continuous observation. No event journal is included.
+
 ## Offline tools (0.1.5)
 
 PowerShell and CMD both require quoting IDs containing ampersands.

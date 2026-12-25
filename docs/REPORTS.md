@@ -46,3 +46,18 @@ See [PnP interpretation](TOPOLOGY.md). Each device may have a flat topology obje
 - enumeratorName (known buses), busTypeGuid (GUID), busNumber, address and removalPolicy (unsigned 32-bit) can be included by default. Numeric values are native bus properties.
 - parentInstanceId, containerId (GUID), locationInfo, locationPaths (string array) and arbitrary enumerator text require explicit Instance ID inclusion. Treat these as sensitive. The default profile can still reveal device combinations, relationships and free-form text.
 - The existing file, array, string and JSON nesting limits apply. Parent links never use hardware identifiers, device names, container IDs or imported paths.
+
+## Device presence and freshness (schema 3)
+
+[Device presence](PRESENCE.md) describes the local evidence rules. The following extensions are optional. Missing values in older reports map to unknown or null. Reported coverage describes enumeration before scope, search and status filtering. A complete present-only report cannot stand in for all registrations.
+
+| Property | Values and interpretation |
+|---|---|
+| devices[].presence | unknown, present, notPresent. Keep state, problemCode and disappeared independent. |
+| devices[].presenceSource | unknown, presentSet, isPresent or configurationManager. The property is direct evidence. The other known sources provide positive fallback evidence only. |
+| scanCoverage | unknown, presentOnly or allRegistered |
+| snapshotFreshness | unknown, current, hardwareChanged, scanFailed or scanning. A recorded failure takes precedence over a claim of current data. |
+| lastHardwareChangeAt | Optional ISO 8601 timestamp of the most recent local notification. Exported without the journal or notification IDs. |
+| presenceCounts | Counts for emitted rows. Inspect recomputes them from devices, independently of any supplied totals. |
+
+Imported values are claims made by the source at capture time. Opening an imported report never starts a hardware scan to fill gaps or changes its freshness in response to local events. Instance IDs still require the existing explicit sharing option. Comparison warns about different coverage. An absent row cannot establish a fix. Different coverage, remote identity or a single missing row cannot prove that a device was unplugged.

@@ -4,6 +4,10 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ## [Unreleased]
 
+- Distinguish device presence from driver status. Browse registered devices explicitly and keep absent entries out of actionable counts.
+- Track local PnP changes with a bounded in-memory journal, snapshot warnings and optional debounced rescans.
+- Add presence evidence, coverage and freshness to schema 3. Compare different scan populations conservatively. Add scan --include-non-present and inspect counts.
+
 - Browse Windows PnP connections with filtered ancestors, parent navigation and subtree issue counts. Show optional bus and location properties in advanced details.
 - Preserve in-scope links in schema 3 JSON using report-local numbers. Include private connection details only with the instance ID option.
 
