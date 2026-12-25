@@ -27,6 +27,8 @@ public static class Reports
         string? DriverKey, uint? DnStatus, uint? ConfigRet, bool? Disappeared, PropertyIssue[]? PropertyIssues,
         WindowsDiagnostics? Diagnostics, InstallHistory? Installation, [property: JsonIgnore] string[]? DiagnosticDetails)
     {
+        public Presence Presence { get; init; }
+        public PresenceSource PresenceSource { get; init; }
         public DeviceTopology? Topology { get; init; }
     }
 
@@ -68,7 +70,8 @@ public static class Reports
                 };
             }
         }
-        var summary = DeviceCounts.From(rows.Select(row => row.State));
+        var summary = DeviceCounts.From(rows.Where(row => row.Presence != Presence.NotPresent).Select(row => row.State))
+            with { Total = rows.Length };
 
         return format switch
         {
@@ -82,6 +85,10 @@ public static class Reports
                 OriginalAppVersion = options.Snapshot?.Imported == true ? options.Snapshot.EffectiveOriginalVersion : null,
                 AppVersion = options.AppVersion,
                 ScannedAt = options.ScanTime,
+                ScanCoverage = options.Snapshot?.ScanCoverage ?? ScanCoverage.Unknown,
+                SnapshotFreshness = options.Snapshot?.FailedAttempt is not null ? SnapshotFreshness.ScanFailed :
+                    options.Snapshot?.SnapshotFreshness ?? SnapshotFreshness.Unknown,
+                options.Snapshot?.LastHardwareChangeAt,
                 options.Snapshot?.FailedAttempt,
                 options.Scope,
                 Computer = computer,
@@ -105,11 +112,11 @@ public static class Reports
 
     private static IEnumerable<Device> Select(IEnumerable<Device> devices, ReportOptions options) => options.Scope switch
     {
-        ReportScope.MissingDriver => devices.Where(device => device.Status.Matches(DeviceFilter.MissingDriver)),
-        ReportScope.AllProblems => devices.Where(device => device.Status.Matches(DeviceFilter.AllProblems)),
+        ReportScope.MissingDriver => devices.Where(device => device.Matches(DeviceFilter.MissingDriver)),
+        ReportScope.AllProblems => devices.Where(device => device.Matches(DeviceFilter.AllProblems)),
         ReportScope.CurrentFilter => options.CurrentDevices ?? [],
         ReportScope.All => devices,
-        _ => devices.Where(device => device.Status.Matches(DeviceFilter.Actionable))
+        _ => devices.Where(device => device.Matches(DeviceFilter.Actionable))
     };
 
     internal static bool IsBuiltIn(SearchProvider provider) => SearchProvider.BuiltIn.Any(builtIn =>
@@ -173,13 +180,18 @@ public static class Reports
         var diagnosticsText = (diagnostics?.Lines(device with { HardwareIds = hardware, CompatibleIds = compatible }, labels) ?? [])
             .Concat(history?.Lines(labels) ?? []).Concat(history?.SanitizedExcerpt ?? []).ToArray();
         return new(name, Redact(device.Description)!, Redact(device.Manufacturer)!, Redact(device.Class)!, device.Status.ProblemCode,
-            labels.Problem(device.Status), device.Status.State, labels.DiagnosticHint(device), hardware,
+            device.IsAbsent ? labels.T("Отсутствует", "Not present") : labels.Problem(device.Status),
+            device.Status.State, device.IsAbsent ? null : labels.DiagnosticHint(device), hardware,
             compatible, shortened, device.Identification, official,
             includeInstanceId && device.InstanceId.Length > 0 ? device.InstanceId : null, searches.ToArray(),
             Redact(device.DriverProvider), Redact(device.DriverVersion), Redact(device.DriverInf),
             includeDriverKey ? device.DriverKey : null, device.Status.Flags, device.Status.Result,
             device.Status.Disappeared, device.PropertyIssues?.Select(issue => issue with { Property = Redact(issue.Property)! }).ToArray(),
-            diagnostics, history, diagnosticsText.Length == 0 ? null : diagnosticsText);
+            diagnostics, history, diagnosticsText.Length == 0 ? null : diagnosticsText)
+        {
+            Presence = device.Presence,
+            PresenceSource = device.PresenceSource
+        };
     }
 
     internal static string? SerialFromInstance(string instance)
@@ -211,7 +223,7 @@ public static class Reports
 
     private static string Csv(ComputerInfo computer, Row[] rows, bool includeInstanceId, ReportOptions options, SearchTarget target, Labels labels)
     {
-        const string headers = "AppVersion,ScannedAt,TargetOS,TargetArchitecture,Windows,Architecture,ComputerManufacturer,ComputerModel,Name,Description,Manufacturer,Class,ProblemCode,Problem,Hint,HardwareIds,ShortenedIds,CompatibleIds,DatabaseVendor,DatabaseModel,DatabaseSubsystem,VendorId,DeviceId,SubsystemId,DatabaseSource,DatabaseSnapshot,OfficialSources,DriverProvider,DriverVersion,DriverInf,DNStatus,CONFIGRET,Disappeared,Stale,LastAttemptAt,ScanFailure,WindowsDiagnostics";
+        const string headers = "AppVersion,ScannedAt,TargetOS,TargetArchitecture,Windows,Architecture,ComputerManufacturer,ComputerModel,Name,Description,Manufacturer,Class,ProblemCode,Problem,Hint,HardwareIds,ShortenedIds,CompatibleIds,DatabaseVendor,DatabaseModel,DatabaseSubsystem,VendorId,DeviceId,SubsystemId,DatabaseSource,DatabaseSnapshot,OfficialSources,DriverProvider,DriverVersion,DriverInf,DNStatus,CONFIGRET,Disappeared,Stale,LastAttemptAt,ScanFailure,WindowsDiagnostics,Presence,PresenceSource,ScanCoverage,SnapshotFreshness,LastHardwareChangeAt";
         var csv = new StringBuilder(headers + (includeInstanceId ? ",InstanceId" : "") +
             (options.IncludeDriverKey ? ",DriverKey" : "") + "\r\n");
         var failure = options.Snapshot?.FailedAttempt;
@@ -232,8 +244,11 @@ public static class Reports
                 match?.SubsystemId ?? "", match?.Source ?? "", match?.Snapshot ?? "",
                 string.Join("\n", row?.OfficialSources.Select(site => $"{labels.Support(site)} {site.Url}") ?? []),
                 row?.DriverProvider ?? "", row?.DriverVersion ?? "", row?.DriverInf ?? "", Hex(row?.DnStatus) ?? "",
-                Hex(row?.ConfigRet) ?? "", row?.Disappeared?.ToString() ?? "", failure is null ? "false" : "true",
-                failure?.AttemptedAt.ToString("O") ?? "", failure?.Describe(labels) ?? "", string.Join("\n", row?.DiagnosticDetails ?? [])];
+                Hex(row?.ConfigRet) ?? "", row?.Disappeared?.ToString() ?? "", options.Snapshot?.IsStale == true ? "true" : "false",
+                failure?.AttemptedAt.ToString("O") ?? "", failure?.Describe(labels) ?? "", string.Join("\n", row?.DiagnosticDetails ?? []),
+                row?.Presence.ToString() ?? "", row?.PresenceSource.ToString() ?? "",
+                options.Snapshot?.ScanCoverage.ToString() ?? "", options.Snapshot?.SnapshotFreshness.ToString() ?? "",
+                options.Snapshot?.LastHardwareChangeAt?.ToString("O") ?? ""];
             if (includeInstanceId)
                 cells.Add(row?.InstanceId ?? "");
             if (options.IncludeDriverKey)
@@ -304,7 +319,7 @@ public static class Reports
             html.Append("<p>").Append(E(labels.T("В выбранной области нет устройств.", "No devices in the selected scope."))).Append("</p>");
         foreach (var row in rows)
         {
-            var state = row.State == DeviceState.Problem ? "problem-state" : row.State.ToString().ToLowerInvariant();
+            var state = row.Presence == Presence.NotPresent ? "absent" : row.State == DeviceState.Problem ? "problem-state" : row.State.ToString().ToLowerInvariant();
             html.Append("<article><h2>").Append(E(row.Name)).Append("</h2><p>").Append(E(row.Description))
                 .Append("</p><p>").Append(E($"{row.Manufacturer} / {row.Class}")).Append("</p><p class=\"problem ")
                 .Append(state).Append("\">").Append(E($"{row.ProblemCode} · {row.Problem}".TrimStart(' ', '·'))).Append("</p>");
@@ -377,6 +392,7 @@ public static class Reports
             ("CONFIGRET", Hex(row.ConfigRet))
         ];
         return fields.Where(field => !string.IsNullOrEmpty(field.Value)).Select(field => $"{field.Name} · {field.Value}")
+            .Append($"{labels.T("Присутствие", "Presence")} · {row.Presence} ({row.PresenceSource})")
             .Concat(row.DiagnosticDetails ?? []);
     }
 
@@ -395,6 +411,7 @@ public static class Reports
         string.Join(" · ", new[] { computer.Windows, computer.Architecture, computer.Manufacturer, computer.Model,
             options.Snapshot?.Imported == true ? labels.T("Импортированный снимок", "Imported snapshot") : "",
             options.ScanTime is { } time ? $"{labels.T("Сканирование", "Scanned")} {time:O}" : "",
+            options.Snapshot is { } scan ? $"{scan.ScanCoverage} · {scan.SnapshotFreshness}" : null,
             options.Snapshot?.FailedAttempt?.DescribeStale(options.ScanTime, labels),
             $"{labels.T("Целевая ОС и архитектура", "Target OS and architecture")}: " +
                 (target.Display.Length > 0 ? target.Display : labels.T("не указаны", "unspecified"))

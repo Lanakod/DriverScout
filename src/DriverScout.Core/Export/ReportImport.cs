@@ -138,6 +138,12 @@ public static class ReportImport
         {
             cancellation.ThrowIfCancellationRequested();
             var device = ReadDevice(row, version).ToDevice();
+            if (version == 3)
+                device = device with
+                {
+                    Presence = ReadEnum<Presence>(row, "presence") ?? Presence.Unknown,
+                    PresenceSource = ReadEnum<PresenceSource>(row, "presenceSource") ?? PresenceSource.Unknown
+                };
             devices[index++] = version == 3 && row.TryGetProperty("topology", out var topology) &&
                 topology.ValueKind != JsonValueKind.Null ? device with { Topology = ReadTopology(topology) } : device;
         }
@@ -145,8 +151,17 @@ public static class ReportImport
         var complete = scope == ReportScope.All &&
             (version == 2 || (declaredComplete == true && completed == true && originalScope is null or ReportScope.All));
         var failure = version == 3 ? ReadFailure(root) : null;
+        DateTimeOffset? hardwareChange = null;
+        if (version == 3 && OptionalText(root, "lastHardwareChangeAt") != null)
+            hardwareChange = root.GetProperty("lastHardwareChangeAt").TryGetDateTimeOffset(out var observed) ? observed : throw Invalid();
         return new(computer, devices, scope, complete, completed, date, OptionalText(root, "appVersion"),
-            Imported: true, originalScope, version == 3 ? OptionalText(root, "originalAppVersion") : null, version, failure);
+            Imported: true, originalScope, version == 3 ? OptionalText(root, "originalAppVersion") : null, version, failure)
+        {
+            ScanCoverage = version == 3 ? ReadEnum<ScanCoverage>(root, "scanCoverage") ?? ScanCoverage.Unknown : ScanCoverage.Unknown,
+            SnapshotFreshness = failure != null ? SnapshotFreshness.ScanFailed :
+                version == 3 ? ReadEnum<SnapshotFreshness>(root, "snapshotFreshness") ?? SnapshotFreshness.Unknown : SnapshotFreshness.Unknown,
+            LastHardwareChangeAt = hardwareChange
+        };
     }
 
     private static FailedScan? ReadFailure(JsonElement root)

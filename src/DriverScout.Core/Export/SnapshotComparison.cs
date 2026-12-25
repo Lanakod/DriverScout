@@ -76,7 +76,7 @@ public static class SnapshotComparison
             warnings.Add(ComparisonWarning.OperatingSystem);
         if (modelDiffers)
             warnings.Add(ComparisonWarning.ComputerModel);
-        if (!before.IsComplete || !after.IsComplete || before.Scope != after.Scope ||
+        if (before.ScanCoverage != after.ScanCoverage || !before.IsComplete || !after.IsComplete || before.Scope != after.Scope ||
             before.EffectiveOriginalScope != after.EffectiveOriginalScope)
             warnings.Add(ComparisonWarning.Scope);
         if (before.Imported != after.Imported)
@@ -93,7 +93,7 @@ public static class SnapshotComparison
         var usedRight = new bool[right.Count];
         var changes = new List<DeviceChange>();
         var newProblems = 0;
-        var sameLocalComputer = !modelDiffers && !before.Imported && !after.Imported;
+        var sameLocalComputer = before.ScanCoverage == after.ScanCoverage && !modelDiffers && !before.Imported && !after.Imported;
         Match(device => device.InstanceId, MatchEvidence.InstanceId);
         if (before.Imported && after.Imported)
             Match(DeviceGroups.HardwareKey, MatchEvidence.Hardware);
@@ -106,7 +106,7 @@ public static class SnapshotComparison
             if (usedLeft[i])
                 continue;
             var old = left[i];
-            var certain = sameLocalComputer && after.IsComplete && old.InstanceId.Length > 0 &&
+            var certain = !old.IsAbsent && sameLocalComputer && after.IsComplete && old.InstanceId.Length > 0 &&
                 leftIds[old.InstanceId].Count == 1 && !rightIds.ContainsKey(old.InstanceId);
             Add(certain ? ChangeKind.Disappeared : ChangeKind.Uncertain, old, null, MatchEvidence.Unmatched);
         }
@@ -116,7 +116,7 @@ public static class SnapshotComparison
             if (usedRight[i])
                 continue;
             var current = right[i];
-            var certain = sameLocalComputer && before.IsComplete && current.InstanceId.Length > 0 &&
+            var certain = !current.IsAbsent && sameLocalComputer && before.IsComplete && current.InstanceId.Length > 0 &&
                 rightIds[current.InstanceId].Count == 1 && !leftIds.ContainsKey(current.InstanceId);
             if (certain && HasIssue(current.Status))
                 newProblems++;
@@ -141,7 +141,7 @@ public static class SnapshotComparison
                     continue;
                 usedLeft[positions[0]] = usedRight[candidates[0]] = true;
                 var confident = sameLocalComputer && evidence == MatchEvidence.InstanceId;
-                var kind = confident ? Classify(old.Status, current.Status) : ChangeKind.Uncertain;
+                var kind = confident ? ClassifyPair(old, current) : ChangeKind.Uncertain;
                 if (kind == ChangeKind.NewProblem)
                     newProblems++;
                 if (kind.HasValue)
@@ -167,9 +167,21 @@ public static class SnapshotComparison
         return index;
     }
 
-    private static bool IsMissing(Device device) => device.Status.State == DeviceState.MissingDriver;
+    private static bool IsMissing(Device device) => !device.IsAbsent && device.Status.State == DeviceState.MissingDriver;
     private static bool HasIssue(DeviceStatus status) => status.State is DeviceState.MissingDriver or DeviceState.Problem;
     private static bool HasKnownProblem(DeviceStatus status) => HasIssue(status) || status.State == DeviceState.Disabled;
+
+    private static ChangeKind? ClassifyPair(Device before, Device after)
+    {
+        if (before.Presence != after.Presence)
+            return (before.Presence, after.Presence) switch
+            {
+                (Presence.Present, Presence.NotPresent) => ChangeKind.Disappeared,
+                (Presence.NotPresent, Presence.Present) => ChangeKind.Appeared,
+                _ => ChangeKind.Uncertain
+            };
+        return before.IsAbsent ? null : Classify(before.Status, after.Status);
+    }
 
     private static ChangeKind? Classify(DeviceStatus before, DeviceStatus after)
     {
