@@ -31,3 +31,8 @@ The sharing profile excludes Instance IDs, DriverKey, recognized serial-bearing 
 Support links carry a page kind independently of whether the source is the component maker or the computer OEM. Acer offers a driver catalog, MediaTek describes its customer services, and ASMedia publishes manufacturer contacts. [Acer drivers](https://www.acer.com/us-en/support/drivers-and-manuals) · [MediaTek customer services](https://www.mediatek.com/sustainability/global-presence/customer-services) · [ASMedia contacts](https://www.asmedia.com.tw/contactus.html)
 
 [CLI reference](CLI.md)
+## Optional schema 3 extensions in 0.1.5
+
+Each device may carry diagnostics with problemStatus (unsigned NTSTATUS), matchingDeviceId, driverRank (unsigned), driverDate, driverDescription, driverInfSection, busReportedDeviceDescription, deviceService and statusMessage. Preserve zero separately from missing. Match classification is derived against captured IDs. See [field interpretation](DIAGNOSTICS.md).
+
+Optional installation contains origin (Local or Supplied), checkedAt, state (Found, NotFound, Unavailable or MissingInstance), limited, optional manualInstance, last and lastCompleted. Attempts contain started, ended, outcome (Success, Failed, Incomplete or Unknown), exitCode, infFiles, warnings, errors, codes and limited. Timestamps within attempts use source wall time. The separately enabled sanitizedExcerpt retains restricted diagnostic markers only. Raw log sections and log paths stay outside the report. Imported history describes a past observation. Absent extensions in earlier reports supply no Windows evidence.

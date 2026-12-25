@@ -1,0 +1,11 @@
+<Project>
+  <!-- Capture the exact SDK bundle inputs. The temporary inventory stays outside published artifacts. -->
+  <Target Name="CaptureDriverScoutBundle" BeforeTargets="GenerateSingleFileBundle"
+          DependsOnTargets="PrepareForBundle" Condition="'$(DriverScoutInventory)' != '' and '$(PublishSingleFile)' == 'true'">
+    <Error Condition="'@(FilesToBundle)' == ''" Text="Single file inventory is empty." />
+    <WriteLinesToFile File="$(DriverScoutInventory)" Overwrite="true" Encoding="UTF-8"
+                      Lines="@(FilesToBundle->'%(RelativePath)|%(FullPath)|%(PackageName)|%(PackageVersion)|%(NuGetPackageId)|%(NuGetPackageVersion)')" />
+    <WriteLinesToFile File="$(DriverScoutInventory).packs" Overwrite="true" Encoding="UTF-8"
+                      Lines="@(ResolvedRuntimePack->'%(FrameworkName)|%(PackageDirectory)|%(NuGetPackageId)|%(NuGetPackageVersion)')" />
+  </Target>
+</Project>

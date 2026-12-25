@@ -10,6 +10,13 @@ internal sealed class DeviceDetails : TableLayoutPanel
     private readonly Ui.Surface _empty = Ui.Card(16);
     private readonly Ui.Surface _summary = Ui.Card(10);
     private readonly Ui.Surface _searchCard = Ui.Card(10);
+    private readonly Label _diagnostics = Ui.Label("");
+    private readonly Button _copyMatch;
+    private readonly Button _searchMatch;
+    internal event Action? InstallationRequested;
+    internal event Action? CardRequested;
+    internal event Action<string>? MatchingIdRequested;
+
     private readonly Ui.Surface _technical = Ui.Card(8);
     private readonly Button _showUnknown;
     private readonly Label _emptyText = Ui.Label("", Ui.TextStyle.Heading);
@@ -78,6 +85,7 @@ internal sealed class DeviceDetails : TableLayoutPanel
         var technicalActions = Ui.Row(wrap: true);
         technicalActions.Controls.AddRange([_expand, Ui.Button(T("Копировать диагностику", "Copy diagnostics"),
             CopyDiagnostics, Glyph.Clipboard, compact: true)]);
+        technicalActions.Controls.Add(Ui.Button(T("Карточка устройства", "Support card"), () => CardRequested?.Invoke(), compact: true));
         _technical.Add(technicalActions);
         _advanced.AutoSize = true;
         var names = new[] { "DN Status", "CONFIGRET", "Device Instance ID",
@@ -85,6 +93,21 @@ internal sealed class DeviceDetails : TableLayoutPanel
             T("Версия драйвера", "Driver version"), "INF" };
         _techValues = names.Select(_ => Ui.Label("")).ToArray();
         _advanced.Add(Fields(names.Zip(_techValues).ToArray(), _technical));
+        var heading = Ui.Label(T("Расширенная диагностика Windows", "Advanced Windows diagnostics"), Ui.TextStyle.Heading);
+        _advanced.Add(heading);
+        Ui.Wrap(_diagnostics, _technical);
+        _advanced.Add(_diagnostics);
+        var actions = Ui.Row(wrap: true);
+        _copyMatch = Ui.Button(T("Копировать MatchingDeviceId", "Copy MatchingDeviceId"),
+            () => Ui.Copy(this, _device?.Diagnostics?.MatchingDeviceId, _labels), compact: true);
+        _searchMatch = Ui.Button(T("Поиск по совпадению", "Search matched ID"), () =>
+        {
+            if (_device?.Diagnostics?.MatchingDeviceId is { } id)
+                MatchingIdRequested?.Invoke(id);
+        }, compact: true);
+        actions.Controls.AddRange([_copyMatch, _searchMatch, Ui.Button(T("История установки…", "Installation history…"),
+            () => InstallationRequested?.Invoke(), compact: true)]);
+        _advanced.Add(actions);
         Ui.Wrap(_propertyIssues, _technical);
         _advanced.Add(_propertyIssues);
         _technical.Add(_advanced);
@@ -104,8 +127,8 @@ internal sealed class DeviceDetails : TableLayoutPanel
     private string T(string ru, string en) => _labels.T(ru, en);
     private string Available(string? value) => string.IsNullOrWhiteSpace(value) ? T("Недоступно", "Unavailable") : value;
     private string TechnicalCaption() => _expanded
-        ? T("▾ Технические сведения", "▾ Technical details")
-        : T("▸ Технические сведения", "▸ Technical details");
+        ? T("▾ Расширенная диагностика", "▾ Advanced diagnostics")
+        : T("▸ Расширенная диагностика", "▸ Advanced diagnostics");
 
     private static TableLayoutPanel Fields((string Key, Label Value)[] fields, Control container)
     {
@@ -191,6 +214,23 @@ internal sealed class DeviceDetails : TableLayoutPanel
             _techValues[4].Text = Available(device.DriverProvider);
             _techValues[5].Text = Available(device.DriverVersion);
             _techValues[6].Text = Available(device.DriverInf);
+            var lines = device.Diagnostics?.Lines(device, _labels).ToList() ?? [];
+            lines.Insert(0, "Windows · " + Available(device.Name));
+            if (device.Diagnostics is null)
+                lines.Add(T("Расширенные свойства не записаны.", "Extended properties were not recorded."));
+            else
+            {
+                if (device.Diagnostics.ProblemStatus is null)
+                    lines.Add("ProblemStatus · " + Available(null));
+                if (string.IsNullOrWhiteSpace(device.Diagnostics.MatchingDeviceId))
+                    lines.Add("MatchingDeviceId · " + Available(null));
+            }
+            if (device.Installation is { } history)
+                lines.AddRange(history.Lines(_labels));
+            else
+                lines.Add(T("SetupAPI · Данных об установке пока нет.", "SetupAPI · No installation history recorded."));
+            _diagnostics.Text = string.Join(Environment.NewLine, lines);
+            _copyMatch.Enabled = _searchMatch.Enabled = !string.IsNullOrWhiteSpace(device.Diagnostics?.MatchingDeviceId);
             _propertyIssues.Text = PropertyIssues(device);
             _propertyIssues.Visible = _propertyIssues.Text.Length > 0;
             UpdateIdentification(device);
@@ -248,7 +288,7 @@ internal sealed class DeviceDetails : TableLayoutPanel
             $"DriverScout {Program.Version}", device.Name, _problem.Text, status.Result is { } result ? $"CONFIGRET 0x{result:X8}" : "",
             status.Flags is { } flags ? $"DN Status 0x{flags:X8}" : "", _identitySource.Text,
             string.Join(Environment.NewLine, device.HardwareIds), string.Join(Environment.NewLine, device.CompatibleIds),
-            device.DriverProvider, device.DriverVersion, device.DriverInf, PropertyIssues(device)
+            device.DriverProvider, device.DriverVersion, device.DriverInf, _diagnostics.Text, PropertyIssues(device)
         }.Where(s => !string.IsNullOrWhiteSpace(s)));
         if (Ui.Copy(this, text, _labels))
             _message(T("Диагностика скопирована.", "Diagnostics copied."));

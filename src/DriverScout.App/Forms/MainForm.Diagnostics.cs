@@ -7,6 +7,34 @@ internal sealed partial class MainForm
     private Label _source = null!;
     private Label _freshness = null!;
     private DiagnosticSnapshot? _openedReport;
+    private readonly Dictionary<Device, InstallHistory> _installations = new(ReferenceEqualityComparer.Instance);
+
+    private Device WithHistory(Device device) => _installations.TryGetValue(device, out var history)
+        ? device with { Installation = history } : device;
+
+    private DiagnosticSnapshot? ExportSnapshot => CurrentSnapshot is { } snapshot && _installations.Count > 0
+        ? snapshot with { Devices = _devices.Select(WithHistory).ToArray() } : CurrentSnapshot;
+
+    private void InstallationHistory()
+    {
+        if (_list.SelectedDevice is not { } selected || _scanning || _importing)
+            return;
+        using var form = new InstallationForm(WithHistory(selected), _openedReport is not null, _labels);
+        form.ShowDialog(this);
+        if (form.Result is { } history)
+        {
+            _installations[selected] = history;
+            Detail();
+        }
+    }
+
+    private void CreateTicket()
+    {
+        if (_list.SelectedDevice is not { } device || CurrentSnapshot is not { } snapshot)
+            return;
+        using var form = new TicketForm(WithHistory(device), snapshot, _labels);
+        form.ShowDialog(this);
+    }
     private readonly LocalScanHistory _history = new();
     private SnapshotDiff? _localDiff;
     private ToolStripMenuItem _multiple = null!;
@@ -191,6 +219,7 @@ internal sealed partial class MainForm
         _systemLabel.Text = ComputerLine(CurrentComputer);
         _detailScroll.AutoScrollPosition = Point.Empty;
         _processed.Clear();
+        _installations.Clear();
         _list.ClearExpanded();
         _find.Clear();
         if (snapshot?.Imported == true)
@@ -210,6 +239,7 @@ internal sealed partial class MainForm
             _processed.UnionWith(next.Devices.Where(device => done.Contains(device.InstanceId)));
         }
         _list.ClearExpanded();
+        _installations.Clear();
         _history.RecordSuccess(next);
         _localDiff = diff;
         if (diff is not null)
@@ -295,10 +325,10 @@ internal sealed partial class MainForm
     }
 
     private string RenderReport(ReportFormat format, ReportScope scope, bool includeInstance, IReadOnlyList<Device> selection,
-        bool deduplicateLinks = false, bool includeDriverKey = false, bool includeCustomProviders = false) =>
-        Reports.Render(format, CurrentComputer, _devices, _settings.Providers(), _labels, includeInstance,
-            new(scope, Program.Version, _scannedAt, SearchTarget.Resolve(CurrentComputer), selection, CurrentSnapshot, deduplicateLinks,
-                includeDriverKey, includeCustomProviders));
+        bool deduplicateLinks = false, bool includeDriverKey = false, bool includeCustomProviders = false, bool includeLogExcerpt = false) =>
+        Reports.Render(format, CurrentComputer, _devices.Select(WithHistory), _settings.Providers(), _labels, includeInstance,
+            new(scope, Program.Version, _scannedAt, SearchTarget.Resolve(CurrentComputer), selection.Select(WithHistory).ToArray(), CurrentSnapshot, deduplicateLinks,
+                includeDriverKey, includeCustomProviders, includeLogExcerpt));
 
     private void ToggleGroup()
     {

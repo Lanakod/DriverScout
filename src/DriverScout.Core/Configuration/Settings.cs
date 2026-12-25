@@ -58,8 +58,13 @@ public sealed class Settings
         }
     }
 
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool NoSaveSettings { get; set; }
+
     public void Save(string path)
     {
+        if (NoSaveSettings)
+            return;
         var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         using var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write);
         try

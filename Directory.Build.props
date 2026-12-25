@@ -1,6 +1,7 @@
 <Project>
   <PropertyGroup>
-    <VersionPrefix>0.1.4</VersionPrefix>
+    <VersionPrefix>0.1.6</VersionPrefix>
+    <DriverScoutRuntime>10.0.16</DriverScoutRuntime>
     <LangVersion>14</LangVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -11,6 +12,6 @@
     <RepositoryUrl>https://github.com/Lanakod/DriverScout</RepositoryUrl>
     <PackageLicenseFile>LICENSE</PackageLicenseFile>
     <IsPackable>false</IsPackable>
-    <NuGetLockFilePath Condition="'$(RuntimeIdentifier)' != ''">$(MSBuildProjectDirectory)/obj/packages.$(RuntimeIdentifier).lock.json</NuGetLockFilePath>
+    <NuGetLockFilePath Condition="'$(RuntimeIdentifier)' != ''">$(MSBuildProjectDirectory)/packages.$(RuntimeIdentifier).lock.json</NuGetLockFilePath>
   </PropertyGroup>
 </Project>

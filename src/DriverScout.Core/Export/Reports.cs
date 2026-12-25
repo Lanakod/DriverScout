@@ -11,7 +11,7 @@ public enum ReportScope { MissingDriver, Actionable, AllProblems, CurrentFilter,
 public sealed record ReportOptions(ReportScope Scope = ReportScope.Actionable, string? AppVersion = null,
     DateTimeOffset? ScannedAt = null, SearchTarget? Target = null, IReadOnlyList<Device>? CurrentDevices = null,
     DiagnosticSnapshot? Snapshot = null, bool DeduplicateLinks = false, bool IncludeDriverKey = false,
-    bool IncludeCustomProviders = false)
+    bool IncludeCustomProviders = false, bool IncludeLogExcerpt = false)
 {
     internal DateTimeOffset? ScanTime => Snapshot is { } snapshot ? snapshot.ScannedAt : ScannedAt;
 }
@@ -24,7 +24,8 @@ public static class Reports
         string Problem, DeviceState State, string? Hint, string[] HardwareIds, string[] CompatibleIds,
         SearchId[] ShortenedIds, HardwareIdentity? Identification, IReadOnlyList<SupportSite> OfficialSources,
         string? InstanceId, SearchGroup[] Searches, string? DriverProvider, string? DriverVersion, string? DriverInf,
-        string? DriverKey, uint? DnStatus, uint? ConfigRet, bool? Disappeared, PropertyIssue[]? PropertyIssues);
+        string? DriverKey, uint? DnStatus, uint? ConfigRet, bool? Disappeared, PropertyIssue[]? PropertyIssues,
+        WindowsDiagnostics? Diagnostics, InstallHistory? Installation, [property: JsonIgnore] string[]? DiagnosticDetails);
 
     public static string Render(ReportFormat format, ComputerInfo computer, IEnumerable<Device> devices,
         IEnumerable<SearchProvider> providers, Labels labels, bool includeInstanceId = false, ReportOptions? options = null)
@@ -35,7 +36,7 @@ public static class Reports
         var uniqueLinks = options.DeduplicateLinks ? new HashSet<string>(StringComparer.Ordinal) : null;
         var rows = Select(devices, options).Select(device =>
             MakeRow(device, computer, target, enabled, labels, includeInstanceId, options.IncludeDriverKey,
-                format is ReportFormat.Html or ReportFormat.Json, uniqueLinks)).ToArray();
+                format is ReportFormat.Html or ReportFormat.Json, uniqueLinks, options.IncludeLogExcerpt)).ToArray();
         var summary = DeviceCounts.From(rows.Select(row => row.State));
 
         return format switch
@@ -77,12 +78,12 @@ public static class Reports
         _ => devices.Where(device => device.Status.Matches(DeviceFilter.Actionable))
     };
 
-    private static bool IsBuiltIn(SearchProvider provider) => SearchProvider.BuiltIn.Any(builtIn =>
+    internal static bool IsBuiltIn(SearchProvider provider) => SearchProvider.BuiltIn.Any(builtIn =>
         builtIn.Key == provider.Key && builtIn.Name == provider.Name &&
         builtIn.Template == provider.Template && builtIn.Category == provider.Category);
 
     private static Row MakeRow(Device device, ComputerInfo computer, SearchTarget target, SearchProvider[] providers,
-        Labels labels, bool includeInstanceId, bool includeDriverKey, bool includeSearches, HashSet<string>? uniqueLinks)
+        Labels labels, bool includeInstanceId, bool includeDriverKey, bool includeSearches, HashSet<string>? uniqueLinks, bool includeLogExcerpt)
     {
         var serial = includeInstanceId ? null : SerialFromInstance(device.InstanceId);
         string? Redact(string? value)
@@ -120,16 +121,34 @@ public static class Reports
             }
         }
 
+        var diagnostics = device.Diagnostics is { } data ? data with
+        {
+            MatchingDeviceId = data.MatchingDeviceId is { } id && (includeInstanceId || IsShareableId(id, device.InstanceId, serial))
+                ? Redact(id) : null,
+            DriverDescription = Redact(data.DriverDescription),
+            DriverInfSection = Redact(data.DriverInfSection),
+            BusReportedDeviceDescription = Redact(data.BusReportedDeviceDescription),
+            DeviceService = Redact(data.DeviceService),
+            StatusMessage = Redact(data.StatusMessage)
+        } : null;
+        var history = device.Installation is { } analysis ? analysis with
+        {
+            SanitizedExcerpt = includeLogExcerpt ? analysis.SanitizedExcerpt?.Where(InstallationLog.IsSanitized)
+                .Take(InstallationLog.MaxLines).ToArray() : null
+        } : null;
+        var diagnosticsText = (diagnostics?.Lines(device with { HardwareIds = hardware, CompatibleIds = compatible }, labels) ?? [])
+            .Concat(history?.Lines(labels) ?? []).Concat(history?.SanitizedExcerpt ?? []).ToArray();
         return new(name, Redact(device.Description)!, Redact(device.Manufacturer)!, Redact(device.Class)!, device.Status.ProblemCode,
             labels.Problem(device.Status), device.Status.State, labels.DiagnosticHint(device), hardware,
             compatible, shortened, device.Identification, official,
             includeInstanceId && device.InstanceId.Length > 0 ? device.InstanceId : null, searches.ToArray(),
             Redact(device.DriverProvider), Redact(device.DriverVersion), Redact(device.DriverInf),
             includeDriverKey ? device.DriverKey : null, device.Status.Flags, device.Status.Result,
-            device.Status.Disappeared, device.PropertyIssues?.Select(issue => issue with { Property = Redact(issue.Property)! }).ToArray());
+            device.Status.Disappeared, device.PropertyIssues?.Select(issue => issue with { Property = Redact(issue.Property)! }).ToArray(),
+            diagnostics, history, diagnosticsText.Length == 0 ? null : diagnosticsText);
     }
 
-    private static string? SerialFromInstance(string instance)
+    internal static string? SerialFromInstance(string instance)
     {
         var parts = instance.Split('\\');
         if (parts.Length != 3)
@@ -144,7 +163,7 @@ public static class Reports
             parts[2].Length >= 4 && !parts[2].Contains('&') ? parts[2] : null;
     }
 
-    private static bool IsShareableId(string id, string instanceId, string? serial)
+    internal static bool IsShareableId(string id, string instanceId, string? serial)
     {
         var first = id.IndexOf('\\');
         return !id.Equals(instanceId, StringComparison.OrdinalIgnoreCase) &&
@@ -158,7 +177,7 @@ public static class Reports
 
     private static string Csv(ComputerInfo computer, Row[] rows, bool includeInstanceId, ReportOptions options, SearchTarget target, Labels labels)
     {
-        const string headers = "AppVersion,ScannedAt,TargetOS,TargetArchitecture,Windows,Architecture,ComputerManufacturer,ComputerModel,Name,Description,Manufacturer,Class,ProblemCode,Problem,Hint,HardwareIds,ShortenedIds,CompatibleIds,DatabaseVendor,DatabaseModel,DatabaseSubsystem,VendorId,DeviceId,SubsystemId,DatabaseSource,DatabaseSnapshot,OfficialSources,DriverProvider,DriverVersion,DriverInf,DNStatus,CONFIGRET,Disappeared,Stale,LastAttemptAt,ScanFailure";
+        const string headers = "AppVersion,ScannedAt,TargetOS,TargetArchitecture,Windows,Architecture,ComputerManufacturer,ComputerModel,Name,Description,Manufacturer,Class,ProblemCode,Problem,Hint,HardwareIds,ShortenedIds,CompatibleIds,DatabaseVendor,DatabaseModel,DatabaseSubsystem,VendorId,DeviceId,SubsystemId,DatabaseSource,DatabaseSnapshot,OfficialSources,DriverProvider,DriverVersion,DriverInf,DNStatus,CONFIGRET,Disappeared,Stale,LastAttemptAt,ScanFailure,WindowsDiagnostics";
         var csv = new StringBuilder(headers + (includeInstanceId ? ",InstanceId" : "") +
             (options.IncludeDriverKey ? ",DriverKey" : "") + "\r\n");
         var failure = options.Snapshot?.FailedAttempt;
@@ -180,7 +199,7 @@ public static class Reports
                 string.Join("\n", row?.OfficialSources.Select(site => $"{labels.Support(site)} {site.Url}") ?? []),
                 row?.DriverProvider ?? "", row?.DriverVersion ?? "", row?.DriverInf ?? "", Hex(row?.DnStatus) ?? "",
                 Hex(row?.ConfigRet) ?? "", row?.Disappeared?.ToString() ?? "", failure is null ? "false" : "true",
-                failure?.AttemptedAt.ToString("O") ?? "", failure?.Describe(labels) ?? ""];
+                failure?.AttemptedAt.ToString("O") ?? "", failure?.Describe(labels) ?? "", string.Join("\n", row?.DiagnosticDetails ?? [])];
             if (includeInstanceId)
                 cells.Add(row?.InstanceId ?? "");
             if (options.IncludeDriverKey)
@@ -323,7 +342,8 @@ public static class Reports
             ("DN Status", Hex(row.DnStatus)),
             ("CONFIGRET", Hex(row.ConfigRet))
         ];
-        return fields.Where(field => !string.IsNullOrEmpty(field.Value)).Select(field => $"{field.Name} · {field.Value}");
+        return fields.Where(field => !string.IsNullOrEmpty(field.Value)).Select(field => $"{field.Name} · {field.Value}")
+            .Concat(row.DiagnosticDetails ?? []);
     }
 
     private static string IdentityLine(HardwareIdentity match) => string.Join(" · ", new[]

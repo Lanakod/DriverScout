@@ -25,6 +25,24 @@ DriverScout helps IT support staff find suitable drivers for problem devices. It
 
 ## Interface
 
+In 0.1.5 open device details for Windows status and ID matches. Request installation history on demand. Decode multiple IDs offline, preview the destination and choose support card fields. Sort using column headers. Launch the GUI with `--no-save-settings` to suppress settings writes.
+
+[Windows](docs/DIAGNOSTICS.md) · [CLI](docs/CLI.md) · [Performance](docs/PERFORMANCE.md)
+
+<details><summary>Examples with synthetic data</summary>
+
+![diagnostics](assets/screenshot-diagnostics.png)
+
+![setupapi](assets/screenshot-setupapi.png)
+
+![decoder](assets/screenshot-decoder.png)
+
+![preview](assets/screenshot-preview.png)
+
+![card](assets/screenshot-card.png)
+
+</details>
+
 ![Offline PCI identification and driver search in the light theme](assets/screenshot-light.png)
 
 ![USB descriptor failure guidance in the dark theme on a synthetic device](assets/screenshot-dark.png)
@@ -57,6 +75,12 @@ DriverScout helps IT support staff find suitable drivers for problem devices. It
 Windows 10 and 11 x64 are the target platforms. Launch and scanning were verified on Windows 11 x64 build 26300. Lite requires the [.NET 10 Desktop Runtime x64](https://dotnet.microsoft.com/download/dotnet/10.0). Portable bundles the runtime. DriverScout runs with standard user permissions and uses WinForms system rendering.
 
 ## Download
+
+Check SHA256SUMS.txt and three CycloneDX inventories (*.cdx.json). After tag publication verify provenance using GitHub CLI. [Verification guide](docs/VERIFICATION.md)
+
+    gh attestation verify DriverScout-x64.exe --repo Lanakod/DriverScout
+    gh attestation verify DriverScout-x64-Lite.exe --repo Lanakod/DriverScout
+    gh attestation verify DriverScout-cli-x64.exe --repo Lanakod/DriverScout
 
 Files in the [latest published release](https://github.com/Lanakod/DriverScout/releases/latest):
 
@@ -107,7 +131,7 @@ Scanning reads local data. Users choose when to open links and install drivers. 
 
 ## Build
 
-Install the .NET 10 SDK on Windows and run in PowerShell:
+Install the .NET SDK 10.0.405 on Windows and run in PowerShell:
 
     ./scripts/build.ps1
     ./scripts/test.ps1
@@ -117,7 +141,9 @@ EXEs and SHA256 checksums appear in `artifacts/win-x64/`.
 
 ## Structure
 
-- [DriverScout.App](src/DriverScout.App) — WinForms and Windows PnP scanning.
+- [DriverScout.App](src/DriverScout.App) — WinForms.
+- [DriverScout.Windows](src/DriverScout.Windows) — Windows PnP scanning.
+- [DriverScout.Cli](src/DriverScout.Cli) — CLI.
 - [DriverScout.Core](src/DriverScout.Core) — identifiers, links, settings and reports.
 - [Tests](tests/DriverScout.Tests), [scripts](scripts) and [GitHub Actions](.github/workflows).
 

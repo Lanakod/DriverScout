@@ -2,6 +2,8 @@ namespace DriverScout.Core;
 
 public sealed record DeviceGroup(string Identifier, IReadOnlyList<Device> Devices);
 
+public enum DeviceOrder { Original, Name, Class, Manufacturer, State, ProblemCode, Count }
+
 public static class DeviceGroups
 {
     internal static string? HardwareKey(Device device)
@@ -19,6 +21,23 @@ public static class DeviceGroups
                 Ungrouped: entry.Key is null ? entry.Index : -1))
             .Select(group => new DeviceGroup(group.First().Device.HardwareIds.FirstOrDefault() ?? "",
                 group.Select(entry => entry.Device).ToArray()));
+
+    public static IEnumerable<DeviceGroup> Sort(IEnumerable<DeviceGroup> groups, DeviceOrder order, bool descending)
+    {
+        IEnumerable<DeviceGroup> By<T>(Func<DeviceGroup, T> key, IComparer<T>? comparer = null) =>
+            descending ? groups.OrderByDescending(key, comparer) : groups.OrderBy(key, comparer);
+
+        return order switch
+        {
+            DeviceOrder.Name => By(g => g.Devices[0].Name, StringComparer.CurrentCultureIgnoreCase),
+            DeviceOrder.Class => By(g => g.Devices[0].Class, StringComparer.CurrentCultureIgnoreCase),
+            DeviceOrder.Manufacturer => By(g => g.Devices[0].Manufacturer, StringComparer.CurrentCultureIgnoreCase),
+            DeviceOrder.State => By(g => g.Devices[0].Status.State),
+            DeviceOrder.ProblemCode => By(g => g.Devices[0].Status.ProblemCode is { } code ? (long)code : descending ? -1 : long.MaxValue),
+            DeviceOrder.Count => By(g => g.Devices.Count),
+            _ => groups
+        };
+    }
 
     public static IEnumerable<string> OriginalIds(IEnumerable<Device> devices) =>
         devices.SelectMany(device => device.HardwareIds).Where(id => !string.IsNullOrWhiteSpace(id))

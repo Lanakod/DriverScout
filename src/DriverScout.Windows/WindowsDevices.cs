@@ -8,8 +8,11 @@ namespace DriverScout.Windows;
 
 public static unsafe class WindowsDevices
 {
-    private const uint StringProperty = 0x12;
-    private const uint StringListProperty = 0x2012;
+    private const uint StringProperty = PropertyData.StringType;
+    private const uint StringListProperty = PropertyData.StringListType;
+    // Windows SDK shared/devpkey.h, shared/devpropdef.h.
+    private static readonly Guid ProblemProperties = new("4340A6C5-93FA-4706-972C-7B648008A5A7");
+    private static readonly Guid BusProperties = new("540B947E-8B40-45BC-A8A2-6A0B894CBDa2");
     private const uint MaxPropertyBytes = 1024 * 1024;
     private const uint NoSuchDevNode = 0x0D;
     private static readonly Guid DeviceProperties = new("A45C254E-DF1C-4EFD-8020-67D146A850E0");
@@ -41,6 +44,7 @@ public static unsafe class WindowsDevices
             var issues = new List<PropertyIssue>();
             byte[] ReadTracked(string name, uint expectedType, ReadBytes read)
             {
+                cancellation.ThrowIfCancellationRequested();
                 var (state, code, bytes) = Read(read, expectedType);
                 if (state != PropertyReadState.Success)
                     issues.Add(new(name, state, code == 0 ? null : code));
@@ -71,6 +75,15 @@ public static unsafe class WindowsDevices
             var version = DriverText("Driver version", 3);
             var inf = DriverText("Driver INF", 5);
 
+            var status = PropertyData.Number(Property("ProblemStatus", new(ProblemProperties, 12), PropertyData.NtStatusType));
+            var diagnostics = new WindowsDiagnostics(status, DriverText("MatchingDeviceId", 8),
+                PropertyData.Number(Property("DriverRank", new(DriverProperties, 14), PropertyData.UInt32Type)),
+                PropertyData.FileTime(Property("DriverDate", new(DriverProperties, 2), PropertyData.FileTimeType)),
+                DriverText("DriverDesc", 4), DriverText("DriverInfSection", 6),
+                OptionalString(Property("BusReportedDeviceDesc", new(BusProperties, 4), StringProperty)),
+                OptionalString(Property("Service", new(DeviceProperties, 6), StringProperty)),
+                status is > 0 ? NativeStatus.Message(status.Value) : null);
+
             var instance = ReadTracked("Device Instance ID", StringProperty,
                 (byte* buffer, uint size, out uint type, out uint required) =>
                 {
@@ -85,6 +98,7 @@ public static unsafe class WindowsDevices
             devices.Add(new Device(friendlyName, description, manufacturer, deviceClass, DeviceStrings.ReadString(instance),
                 hardware, compatible, new(result, result == 0 ? flags : null, problem, gone), key, provider, version, inf)
             {
+                Diagnostics = diagnostics,
                 PropertyIssues = issues.ToArray()
             });
         }
@@ -99,11 +113,11 @@ public static unsafe class WindowsDevices
             {
                 if (read(buffer, (uint)bytes.Length, out var type, out var required) != 0)
                 {
-                    if (type != expectedType)
-                        return (PropertyReadState.InvalidType, 0, []);
-                    if (required > bytes.Length || (required & 1) != 0)
+                    if (required > bytes.Length)
                         return (PropertyReadState.InvalidData, 0, []);
-                    return (PropertyReadState.Success, 0, bytes[..(int)required]);
+                    var data = bytes.AsSpan(0, (int)required);
+                    var state = PropertyData.Validate(expectedType, type, data);
+                    return (state, 0, state == PropertyReadState.Success ? data.ToArray() : []);
                 }
                 var error = Marshal.GetLastPInvokeError();
                 if (error != InsufficientBuffer)
