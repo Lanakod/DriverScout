@@ -249,6 +249,7 @@ internal sealed partial class MainForm
         _hasScan = snapshot is not null;
         UpdateFreshness();
         _export.Enabled = _hasScan;
+        _previousDevice = null;
         _selectedInstance = null;
         _details.SetDevice(null, "", _settings.PreferredId);
         _details.SetComputer(CurrentComputer);
@@ -357,6 +358,7 @@ internal sealed partial class MainForm
         var presence = T($"Присутствуют: {counts.Present}, отсутствуют: {counts.NotPresent}, неизвестно: {counts.Unknown}",
             $"Present: {counts.Present}, not present: {counts.NotPresent}, unknown: {counts.Unknown}");
         _status.ToolTipText = (failure is null ? FreshnessText(snapshot) : _freshness.Text) + Environment.NewLine + presence;
+        UpdateOrigin(snapshot);
         if (snapshot != null && failure is null && !_scanning && _openedReport is null)
             _status.Text = FreshnessText(snapshot);
     }
@@ -387,6 +389,7 @@ internal sealed partial class MainForm
         if (!_list.CanToggleGroup)
             return;
         _list.ToggleGroup();
+        _previousDevice = null;
         Populate();
     }
 

@@ -68,6 +68,7 @@ internal sealed partial class MainForm
         _monitorError = error;
         _session.Monitoring = _watcher is not null;
         _autoRefresh.Enabled = _session.Monitoring;
+        UpdateConnectionBar();
         if (!_session.Monitoring)
             _autoRefresh.ToolTipText = T("Только вручную", "Manual only") + $" · CONFIGRET {error:X}";
     }
@@ -133,6 +134,7 @@ internal sealed partial class MainForm
         _presenceMenu.Enabled = !_scanning && !_importing;
         _journal.Enabled = _openedReport is null;
         _autoRefresh.Enabled = _openedReport is null && _session.Monitoring;
+        UpdateConnectionBar();
     }
 
     private async Task ChangeView(PresenceView view)
